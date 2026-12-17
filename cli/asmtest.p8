@@ -9,10 +9,19 @@
 
 main {
     const uword HEAP = 4096
+    const uword FAR_HEAP = 32768
     ubyte[8] options
 
     sub start() {
-        p8asm_sym.init(memory("symbols", HEAP, 0), HEAP)
+        if p8asm_features.XMEM_NAMES {
+            ; (a build with the names in extended memory: tests/xmem)
+            void xmem.init()
+            long names = xmem.reserve("p8asm", FAR_HEAP)
+            if not xmem.require()
+                return
+            p8asm_sym.init_xmem(names, FAR_HEAP)
+        } else
+            p8asm_sym.init(memory("symbols", HEAP, 0), HEAP)
         p8asm_out.name = "@:test.prg"
         ; options, a letter each, in the file TEST.OPT when there is one:
         ; L long branches, C names in two cases, 2 the 65C02

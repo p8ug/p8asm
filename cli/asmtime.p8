@@ -8,15 +8,26 @@
 %import conv
 %import diskio
 %import p8asm
+%import p8asm_features
+%import xmem
 %zeropage basicsafe
 
 main {
-    const uword HEAP = 12000
+    const bool FAR = p8asm_features.XMEM_NAMES
+    const uword HEAP = 12000 + (FAR as uword) * 20768      ; 32,768 in extended memory
     ubyte[160] report
     ubyte report_len
 
     sub start() {
-        p8asm_sym.init(memory("symbols", HEAP, 0), HEAP)
+        if FAR {
+            ; (a build with the names in extended memory: XMEM=1 tests/time64.sh)
+            void xmem.init()
+            long names = xmem.reserve("p8asm", HEAP)
+            if not xmem.require()
+                return
+            p8asm_sym.init_xmem(names, HEAP)
+        } else
+            p8asm_sym.init(memory("symbols", 12000, 0), 12000)
         p8asm_out.name = "@:test.prg"
 
         clock_start()

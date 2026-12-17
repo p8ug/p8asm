@@ -187,6 +187,37 @@ names them and not in main memory.  What that asks:
 
 In a program without overlays the options say nothing.
 
+### The names in extended memory
+
+For a program with no main memory left for the names, a switch keeps them
+in the library's `xmem` (a REU, the X16's banks, the MEGA65's or the
+Picocomputer's extended memory).  It is set when the program is built, and
+a program that does not set it has nothing of this in it.  The module
+`p8asm_features` is replaceable; the program has its own:
+
+```
+p8asm_features {
+    %option ignore_unused
+    const bool XMEM_NAMES = true
+}
+```
+
+and gives the module a region instead of memory:
+
+```
+    void xmem.init()
+    long names = xmem.reserve("p8asm", 32768)
+    if xmem.require()
+        p8asm_sym.init_xmem(names, 32768)
+```
+
+The names, their chains (512 bytes of the region where main memory has
+256) and the macros' lines are then all in the region, which is at most
+64 KB.  Main memory holds a copy of one name (61 bytes) and 32 bytes of a
+macro's line.  It costs about 3.8 KB of code on a C64, of which `xmem` is
+a part that a program already using it has paid, and time: see Speed.
+`p8asm_sym.init` is not for such a build.
+
 The module builds with [p8p8](https://github.com/gillham/p8p8) (`p8c`) for
 the Commander X16, the C64, the C128, the MEGA65 and the host.  With the
 small driver `cli/asmtest.p8` it is about 28 KB on those machines.  For
@@ -235,7 +266,8 @@ the names can live there.
 and compares the programs, and checks what p8asm says about the ones in
 `tests/err`.  `make x16` builds the module for the Commander X16 and does
 the same in x16emu, with the sources as PETSCII, once as one program and
-once with the module in four overlays.  `make check` builds it
+once with the module in four overlays, and both again with the names in
+extended memory.  `make check` builds it
 for each 6502 machine.  `tests/time64.sh` times it on a C64 in VICE, `tests/p8c.sh` compares
 programs that p8c writes.
 
@@ -247,16 +279,22 @@ read from the disk by `diskio`, a line at a time:
 | Source | | Quick disk | 1541 |
 |---|---|---|---|
 | every 65C02 instruction | 314 lines, 4.7 KB, 19 names, 2 passes | 3.7 s | 36 s |
-| a program as `tools/gen_big.py` writes it | 1,839 lines, 34 KB, 349 names, 3.9 KB of program, 2 passes | 40 s | 4 min 6 s |
+| a program as `tools/gen_big.py` writes it | 1,839 lines, 34 KB, 349 names, 3.9 KB of program, 2 passes | 42 s | 4 min 8 s |
+| the same, the names in a REU (`XMEM=1`) | | 52 s | 4 min 19 s |
 
 "Quick disk" is VICE answering the KERNAL's calls itself, so the time is
 nearly all the assembler's: reading the larger source once takes 4 s
-there, which leaves about 32 s for two passes, or 9 ms for a line in a pass
+there, which leaves about 34 s for two passes, or 9 ms for a line in a pass
 (4 ms for the lines of the first source, which have no names to look up).
 With a 1541 as it is, reading the source once takes 101 s, and that is
 done for each pass: the drive is 85 % of the time.
 
-Measured on 2026-12-17; the programs were 64tass's in all four runs.
+With the names in a REU every name that is looked up is fetched from it:
+9.5 s more for this source, a quarter of the assembling.  Other extended
+memory was not timed.
+
+Measured on 2026-12-17 (the first source before the third tier of
+directives was added); the programs were 64tass's in all runs.
 
 ## What comes next
 

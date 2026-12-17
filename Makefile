@@ -24,6 +24,8 @@ test: build/p8asm
 x16:
 	@tests/x16.sh
 	@OVERLAYS=1 tests/x16.sh
+	@XMEM=1 tests/x16.sh
+	@OVERLAYS=1 XMEM=1 tests/x16.sh
 
 check:
 	@for t in cx16 c64 c128 mega65; do \

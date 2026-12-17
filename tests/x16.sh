@@ -11,7 +11,9 @@
 # module is tried that way.  A name with a directory (err/values) is a source of that
 # directory of tests/; one with mistakes is tried by its messages (the .txt beside it).
 #
-# Usage: [OVERLAYS=1] tests/x16.sh [names...]      (needs p8c, 64tass, x16emu and python3)
+# With XMEM=1 the names are kept in extended memory (p8asm_features.XMEM_NAMES).
+#
+# Usage: [OVERLAYS=1] [XMEM=1] tests/x16.sh [names...]      (needs p8c, 64tass, x16emu and python3)
 here=$(cd "$(dirname "$0")" && pwd)
 root=$here/..
 work=$(mktemp -d "${TMPDIR:-/tmp}/p8asm_x16.XXXXXX")
@@ -23,7 +25,10 @@ if [ -n "$OVERLAYS" ]; then
 else
     cp "$root/cli/asmtest.p8" "$work/driver/asmtest.p8"
 fi
-if ! p8c -target cx16 -srcdirs "$root/src:$root/io:$root/out/stream" -out "$work" "$work/driver/asmtest.p8" > "$work/build.log" 2>&1; then
+# (XMEM=1: the names in extended memory, with the switch of tests/xmem)
+own=
+[ -n "$XMEM" ] && own=$here/xmem:
+if ! p8c -target cx16 -srcdirs "$own$root/src:$root/io:$root/out/stream" -out "$work" "$work/driver/asmtest.p8" > "$work/build.log" 2>&1; then
     cat "$work/build.log"
     exit 1
 fi

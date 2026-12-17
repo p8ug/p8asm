@@ -4,7 +4,9 @@
 # quick disk (the KERNAL's calls answered by the emulator), which is close to what
 # the assembling alone costs.  The program must be 64tass's.
 #
-# Usage: tests/time64.sh [source.asm]     (default: tools/gen_big.py's; ASCII, as for 64tass -a)
+# With XMEM=1 the names are kept in a REU (p8asm_features.XMEM_NAMES).
+#
+# Usage: [XMEM=1] tests/time64.sh [source.asm]     (default: tools/gen_big.py's; ASCII, as for 64tass -a)
 #        (needs p8c, 64tass, python3, VICE's x64sc and c1541)
 here=$(cd "$(dirname "$0")" && pwd)
 root=$here/..
@@ -15,7 +17,13 @@ if [ -z "$source" ]; then
     source=$work/big.asm
     python3 "$root/tools/gen_big.py" > "$source"
 fi
-p8c -target c64 -srcdirs "$root/src:$root/io:$root/out/stream" -out "$work" "$root/cli/asmtime.p8" > "$work/build.log" 2>&1 || { cat "$work/build.log"; exit 1; }
+own=
+reu=
+if [ -n "$XMEM" ]; then
+    own=$here/xmem:
+    reu="-reu -reusize 512"
+fi
+p8c -target c64 -srcdirs "$own$root/src:$root/io:$root/out/stream" -out "$work" "$root/cli/asmtime.p8" > "$work/build.log" 2>&1 || { cat "$work/build.log"; exit 1; }
 python3 -c '
 import sys
 out = bytearray()
@@ -33,7 +41,7 @@ run() {
     name=$1
     shift
     (cd "$work" && c1541 -format "p8asm,64" d64 disk.d64 -write test.asm "test.asm,s" > /dev/null 2>&1)
-    (cd "$work" && timeout 1800 x64sc -console -warp -debugcart "$@" -8 disk.d64 \
+    (cd "$work" && timeout 1800 x64sc -console -warp -debugcart $reu "$@" -8 disk.d64 \
         -autostartprgmode 1 -autostart asmtime.prg > vice.log 2>&1 < /dev/null)
     (cd "$work" && rm -f out.prg times.txt && c1541 disk.d64 -read test.prg out.prg -read "times,s" times.txt > /dev/null 2>&1)
     printf '%s: ' "$name"

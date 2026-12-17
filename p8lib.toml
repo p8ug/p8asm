@@ -8,7 +8,7 @@ docs = ["README.md"]
 # p8asm_out where the program goes.  The ones here read and write files with
 # diskio; a program that keeps its source or its program elsewhere has its
 # own (p8lib srcdirs -own).
-replaceable = ["p8asm_io", "p8asm_out"]
+replaceable = ["p8asm_io", "p8asm_out", "p8asm_features"]
 
 [targets]
 c128 = ["src", "io", "out/stream"]
