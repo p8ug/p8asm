@@ -166,7 +166,26 @@ The options are 64tass's, so a build line for one works with the other.
 and compares the programs, and checks what p8asm says about the ones in
 `tests/err`.  `make x16` builds the module for the Commander X16 and does
 the same in x16emu, with the sources as PETSCII.  `make check` builds it
-for each 6502 machine.
+for each 6502 machine.  `tests/time64.sh` times it on a C64 in VICE.
+
+## Speed
+
+On a C64 (1 MHz, PAL, in VICE's x64sc; `tests/time64.sh`), with the source
+read from the disk by `diskio`, a line at a time:
+
+| Source | | Quick disk | 1541 |
+|---|---|---|---|
+| every 65C02 instruction | 314 lines, 4.7 KB, 19 names, 2 passes | 3.7 s | 36 s |
+| a program as `tools/gen_big.py` writes it | 1,839 lines, 34 KB, 349 names, 3.9 KB of program, 2 passes | 40 s | 4 min 6 s |
+
+"Quick disk" is VICE answering the KERNAL's calls itself, so the time is
+nearly all the assembler's: reading the larger source once takes 4 s
+there, which leaves about 32 s for two passes, or 9 ms for a line in a pass
+(4 ms for the lines of the first source, which have no names to look up).
+With a 1541 as it is, reading the source once takes 101 s, and that is
+done for each pass: the drive is 85 % of the time.
+
+Measured on 2026-12-17; the programs were 64tass's in all four runs.
 
 ## What comes next
 
