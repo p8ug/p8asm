@@ -17,6 +17,11 @@ p8asm_sym {
     const ubyte KNOWN = 1           ; flags: it has a value (of this pass or the one before)
     const ubyte SIZED = 2           ; an instruction's size was decided before it had one
     const ubyte LABEL = 4           ; a place in the program (else a name = value)
+    const ubyte MACRO = 8           ; a macro: the value is where its lines are kept
+    const ubyte USED = 16           ; a line of this pass asked for it
+    const ubyte PROC = 32           ; the label of a .proc
+    const ubyte OMIT = 64           ; ... that nothing asked for: it is left out
+    const ubyte WAS_USED = 128      ; a line of the pass before asked for it
 
     ; an entry's bytes
     const ubyte E_NEXT = 0          ; 2: the next in the chain
@@ -24,14 +29,16 @@ p8asm_sym {
     const ubyte E_FLAGS = 6
     const ubyte E_PASS = 7          ; the pass that defined it last
     const ubyte E_SCOPE = 8         ; 2
-    const ubyte E_LEN = 10
-    const ubyte E_NAME = 11
+    const ubyte E_CHILD = 10        ; 2: the scope of the names inside it (a block), or 0
+    const ubyte E_LEN = 12
+    const ubyte E_NAME = 13
 
     const uword HEADS = 256
 
     ^^ubyte heap
     uword heap_size
     uword top                       ; the first free byte
+    uword bottom                    ; behind the last free byte: kept lines are above
     uword count
     bool full                       ; an entry did not fit
 
@@ -42,6 +49,7 @@ p8asm_sym {
         for i in 0 to HEADS - 1
             heap[i] = 0
         top = HEADS
+        bottom = size
         count = 0
         full = false
     }
@@ -59,7 +67,7 @@ p8asm_sym {
 
     ; the entry of p8asm_line.name in that scope, 0 when there is none
     sub find(uword scope) -> uword {
-        uword head = hash(scope) as uword * 2
+        uword head = (hash(scope) as uword) * 2
         uword e = mkword(heap[head + 1], heap[head])
         while e != 0 {
             if heap[e + E_LEN] == p8asm_line.name_len and heap[e + E_SCOPE] == lsb(scope) and heap[e + E_SCOPE + 1] == msb(scope) {
@@ -79,15 +87,15 @@ p8asm_sym {
 
     ; a new entry for p8asm_line.name, without a value; 0 when the memory is full
     sub add(uword scope) -> uword {
-        uword need = E_NAME as uword + p8asm_line.name_len
-        if heap_size - top < need {
+        uword need = (E_NAME as uword) + p8asm_line.name_len
+        if bottom - top < need {
             full = true
             return 0
         }
         uword e = top
         top += need
         count++
-        uword head = hash(scope) as uword * 2
+        uword head = (hash(scope) as uword) * 2
         heap[e + E_NEXT] = heap[head]
         heap[e + E_NEXT + 1] = heap[head + 1]
         heap[head] = lsb(e)
@@ -95,6 +103,8 @@ p8asm_sym {
         ubyte i
         for i in E_VALUE to E_PASS
             heap[e + i] = 0
+        heap[e + E_CHILD] = 0
+        heap[e + E_CHILD + 1] = 0
         heap[e + E_SCOPE] = lsb(scope)
         heap[e + E_SCOPE + 1] = msb(scope)
         heap[e + E_LEN] = p8asm_line.name_len
@@ -137,6 +147,60 @@ p8asm_sym {
         return mkword(heap[e + E_SCOPE + 1], heap[e + E_SCOPE])
     }
 
+    sub child(uword e) -> uword {
+        return mkword(heap[e + E_CHILD + 1], heap[e + E_CHILD])
+    }
+
+    sub set_child(uword e, uword scope) {
+        heap[e + E_CHILD] = lsb(scope)
+        heap[e + E_CHILD + 1] = msb(scope)
+    }
+
+    ; ---- kept lines (a macro's) ----
+    ; They are written from the memory's end downwards, each with its length in a byte
+    ; above it; a length of 255 ends a run of them.  A place in them is the address
+    ; above a line's length.
+
+    ; keep `n` characters of the line, from `from` on; false when there is no room
+    sub keep_line(ubyte from, ubyte n) -> bool {
+        if bottom - top < (n as uword) + 2 {
+            full = true
+            return false
+        }
+        bottom--
+        heap[bottom] = n
+        bottom -= n
+        ubyte i = 0
+        while i < n {
+            heap[bottom + i] = p8asm_line.text[from + i]
+            i++
+        }
+        return true
+    }
+
+    sub keep_end() {
+        if bottom - top < 2 {
+            full = true
+            return
+        }
+        bottom--
+        heap[bottom] = 255
+    }
+
+    ; the length of the kept line at a place (255: there is none)
+    sub kept_len(uword place) -> ubyte {
+        return heap[place - 1]
+    }
+
+    sub kept_char(uword place, ubyte i) -> ubyte {
+        return heap[place - 1 - heap[place - 1] + i]
+    }
+
+    ; the place of the line after it
+    sub kept_next(uword place) -> uword {
+        return place - 1 - heap[place - 1]
+    }
+
     ; ---- going through all of them (for a list of labels) ----
 
     ; the first entry, 0 when there is none
@@ -148,7 +212,7 @@ p8asm_sym {
 
     ; the one after it, 0 at the end
     sub next(uword e) -> uword {
-        e += E_NAME as uword + heap[e + E_LEN]
+        e += (E_NAME as uword) + heap[e + E_LEN]
         if e >= top
             return 0
         return e

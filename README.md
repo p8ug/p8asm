@@ -39,16 +39,30 @@ message .null "hello, world"
   with `_` is local: it belongs to the label before it.  `+` and `-` are
   labels without a name, reached with `+`, `++`, `-`, `--`.
 - **`name = value`** and **`* = address`**.
-- **Expressions:** `+ - * / %`, `& | ^`, `<< >>`, `~`, parentheses; `<`,
-  `>` and `` ` `` in front for the low, the high and the bank byte of all
-  that follows; numbers as `12`, `$0c`, `%1100`, `'c'`; `*` for the address
-  of the line.  Values are 32 bits with a sign.
+- **Expressions:** `+ - * / %`, `& | ^`, `<< >>`, `~`, parentheses; `==`
+  (or `=`), `!=`, `<`, `<=`, `>`, `>=`, `&&`, `||`, `!`; `<`, `>` and
+  `` ` `` in front for the low, the high and the bank byte of all that
+  follows; numbers as `12`, `$0c`, `%1100`, `'c'`; `*` for the address of
+  the line.  Values are 32 bits with a sign.
 - **Data:** `.byte`, `.char`, `.word`, `.addr`, `.sint`, `.long`, `.text`,
   `.null`, `.ptext`, `.fill count[, value]`, `.align step[, value]`, `?`
   for room without a value.
 - **Files:** `.include "file"` (four deep), `.binary "file"[, offset[,
   length]]`.
 - **`.cpu "6502"`**, `"65c02"`, `"w65c02"`; **`.end`**.
+- **`.if`** (`.ifne`), `.ifeq`, `.ifpl`, `.ifmi`, `.elsif`, `.else`,
+  `.endif` (`.fi`), eight deep.
+- **Blocks:** `name .block` ... `.bend` has names of its own, reached from
+  outside as `name.inner`; a line inside sees the names around it.  `name
+  .proc` ... `.pend` is the same for a routine, and a routine that no line
+  asks for is left out of the program, as 64tass does.
+- **Macros:** `name .macro [parameters]` ... `.endm`, used as `#name
+  arguments`, `.name arguments` or `name arguments`.  `\1` to `\9` and
+  `\parameter` in its lines are the arguments.  Labels in a macro are its
+  own each time it is used (`here #name`: `here.label` from outside).
+  Macros inside macros, four deep.
+- **`.enc "screen"`**: text and characters as the screen's codes; `.enc
+  "none"` as they are again.
 - A name can be used above the line that gives it its value.  When such a
   name turns out to fit in a byte, the instruction gets its short form, as
   with 64tass: for that the source is read once or twice more.
@@ -58,13 +72,21 @@ message .null "hello, world"
 
 ## What is different from 64tass
 
-- No macros, no `.if`, no `.block` and `.proc`, no `.enc`, no lists,
-  functions or floating point numbers: see "What comes next".
+- No lists, functions, strings as values or floating point numbers; no
+  `.section`, `.for`, `.rept`, `.segment`, `.struct`; of the encodings
+  only `none` and `screen`.
+- An `.if` needs names that are defined above it.
+- A macro that is used above its definition must be written as `#name` or
+  `.name` there.
+- A macro's arguments are 59 characters together, its lines are kept in
+  the memory for the names.
 - An address cannot go back to before bytes that are already written (`* =`
   to a lower address in the middle of a program): the program is written
   as it is made.  Room in between is filled with zeros, as 64tass does.
 - A count or an address (`.fill`, `.align`, `* =`, the offset of
   `.binary`) needs names that are defined above the line.
+- A name inside a block that is used above the block is read as one more
+  pass over the source.
 - A line is at most 255 characters, a name 47.
 - When the first reading finds mistakes, names without a value are only
   said once those are gone.
@@ -93,7 +115,7 @@ and `io`.
 | `p8asm.assemble(name) -> bool` | assembles a source file; true without errors |
 | `p8asm.case_sensitive`, `p8asm.ascii`, `p8asm.start_65c02` | options, set before: names in two cases; the source is ASCII and text becomes PETSCII (64tass's `-a`); the 65C02 from the start |
 | `p8asm.errors`, `p8asm.passes`, `p8asm.any_output`, `p8asm.first_address`, `p8asm.end_address` | the result |
-| `p8asm_sym.init(memory, size)` | the memory for the names: 256 bytes and 11 for a name plus its length.  It can be anywhere |
+| `p8asm_sym.init(memory, size)` | the memory for the names and the macros' lines: 256 bytes, 13 for a name plus its length, a macro's lines as they are.  It can be anywhere |
 | `p8asm_sym.first()`, `next(e)`, `get_name(e)`, `value(e)`, `flags(e)`, `scope_of(e)` | all names afterwards, for a list of labels |
 
 **Its own source, output and errors.**  The module `p8asm_io` is
@@ -118,7 +140,7 @@ afterwards.
 
 The module builds with [p8p8](https://github.com/gillham/p8p8) (`p8c`) for
 the Commander X16, the C64, the C128, the MEGA65 and the host.  With the
-small driver `cli/asmtest.p8` it is about 15 KB on those machines.  For
+small driver `cli/asmtest.p8` it is about 22 KB on those machines.  For
 the Picocomputer 6502 it needs an `p8asm_io` of the program's own.
 
 ## The command
@@ -148,8 +170,7 @@ for each 6502 machine.
 
 ## What comes next
 
-1. `.if`, `.else`, `.endif`; `.macro`; `.block` and `.proc` with names
-   like `screen.clear`; `.enc "screen"`.
+1. What a program that p8c wrote needs: `.section`, `.dint`, `.cerror`.
 2. Where it is slow on the machine: the instruction's name and a name's
    entry are looked up in Prog8 now.
 3. Names in extended memory, for sources that are larger than the
@@ -158,5 +179,5 @@ for each 6502 machine.
 ## Thanks
 
 To Irmen de Jong for Prog8, and for
-[cx16assem](https://github.com/irmen/cx16assem), whose test of every
+[cx16assem](https://codeberg.org/irmen/cx16assem), whose test of every
 instruction is used here (`tests/README.md`).

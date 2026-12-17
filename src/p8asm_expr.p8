@@ -33,6 +33,13 @@ p8asm_expr {
     bool final                      ; the last pass: a name without a value is an error
     bool case_sensitive
     bool ascii                      ; characters are ASCII and become PETSCII
+    bool screen                     ; ... and then screen codes (.enc "screen")
+    const ubyte MAX_BLOCKS = 8
+    uword[MAX_BLOCKS] blocks        ; the blocks around the line, the outermost first
+    ubyte nblocks
+    bool unnoticed                  ; what this expression asks for does not count as used
+    bool unsure                     ; set here: a name was looked for too early to say
+                                    ; where it will be found
 
     ; ---- the result ----
     long value
@@ -47,20 +54,29 @@ p8asm_expr {
     const ubyte OP_LOW = 2
     const ubyte OP_HIGH = 3
     const ubyte OP_BANK = 4
-    const ubyte OP_OR = 5
-    const ubyte OP_XOR = 6
-    const ubyte OP_AND = 7
-    const ubyte OP_SHL = 8
-    const ubyte OP_SHR = 9
-    const ubyte OP_ADD = 10
-    const ubyte OP_SUB = 11
-    const ubyte OP_MUL = 12
-    const ubyte OP_DIV = 13
-    const ubyte OP_MOD = 14
-    const ubyte OP_NEG = 15
-    const ubyte OP_INV = 16
-    ;                    -  (  <  >  `  |  ^  &  << >> +  -  *  /  %  neg inv
-    ubyte[] strength = [0, 0, 1, 1, 1, 2, 3, 4, 5, 5, 6, 6, 7, 7, 7, 8, 8]
+    const ubyte OP_LOR = 5
+    const ubyte OP_LAND = 6
+    const ubyte OP_EQ = 7
+    const ubyte OP_NE = 8
+    const ubyte OP_LT = 9
+    const ubyte OP_LE = 10
+    const ubyte OP_GT = 11
+    const ubyte OP_GE = 12
+    const ubyte OP_OR = 13
+    const ubyte OP_XOR = 14
+    const ubyte OP_AND = 15
+    const ubyte OP_SHL = 16
+    const ubyte OP_SHR = 17
+    const ubyte OP_ADD = 18
+    const ubyte OP_SUB = 19
+    const ubyte OP_MUL = 20
+    const ubyte OP_DIV = 21
+    const ubyte OP_MOD = 22
+    const ubyte OP_NEG = 23
+    const ubyte OP_INV = 24
+    const ubyte OP_NOT = 25
+    ;                   -  (  <  >  `  || && == != <  <= >  >= |  ^  &  << >> +  -  *  /  %  neg inv not
+    ubyte[] strength = [0, 0, 1, 1, 1, 2, 3, 4, 4, 4, 4, 4, 4, 5, 6, 7, 8, 8, 9, 9, 10, 10, 10, 11, 11, 11]
 
     const ubyte MAX_VALUES = 8
     const ubyte MAX_OPS = 12
@@ -98,9 +114,27 @@ p8asm_expr {
     sub converted(ubyte c) -> ubyte {
         if ascii {
             if c >= $61 and c <= $7a
-                return c - $20
-            if c >= $41 and c <= $5a
+                c -= $20
+            else if c >= $41 and c <= $5a
+                c += $80
+        }
+        if screen {
+            ; PETSCII to the screen's codes
+            if c < $20
                 return c + $80
+            if c < $40
+                return c
+            if c < $60
+                return c - $40
+            if c < $80
+                return c - $20
+            if c < $a0
+                return c + $40
+            if c < $c0
+                return c - $40
+            if c == $ff
+                return $5e
+            return c - $80
         }
         return c
     }
@@ -115,6 +149,7 @@ p8asm_expr {
         if op >= OP_NEG or op <= OP_BANK {
             when op {
                 OP_NEG -> b = -b
+                OP_NOT -> b = if b == 0 1 else 0
                 OP_INV -> b = -b - 1
                 OP_LOW -> b = lsb(b) as long
                 OP_HIGH -> b = msb(lsw(b)) as long
@@ -130,6 +165,14 @@ p8asm_expr {
         long a = values[nvalues - 1]
         ubyte n
         when op {
+            OP_LOR -> a = if a != 0 or b != 0 1 else 0
+            OP_LAND -> a = if a != 0 and b != 0 1 else 0
+            OP_EQ -> a = if a == b 1 else 0
+            OP_NE -> a = if a != b 1 else 0
+            OP_LT -> a = if a < b 1 else 0
+            OP_LE -> a = if a <= b 1 else 0
+            OP_GT -> a = if a > b 1 else 0
+            OP_GE -> a = if a >= b 1 else 0
             OP_OR -> a |= b
             OP_XOR -> a ^= b
             OP_AND -> a &= b
@@ -224,27 +267,95 @@ p8asm_expr {
         put(v)
     }
 
-    ; the value of p8asm_line.name
-    sub symbol(uword sc, bool named) {
-        uword e = p8asm_sym.find(sc)
+    ; The entry of the name in p8asm_line.name as it is seen from the line: a local one
+    ; (_name) belongs to the label before, any other is looked for in the blocks around
+    ; the line, the innermost first.  0 when there is none.
+    sub lookup() -> uword {
+        if p8asm_line.is_underscore(p8asm_line.name[0])
+            return p8asm_sym.find(scope)
+        ubyte i = nblocks
+        while i != 0 {
+            i--
+            uword e = p8asm_sym.find(blocks[i])
+            if e != 0
+                return e
+        }
+        return p8asm_sym.find(0)
+    }
+
+    ; (a .proc that no line asks for is left out)
+    sub used(uword e) {
+        if e != 0 and not unnoticed and (p8asm_sym.flags(e) & p8asm_sym.USED) == 0
+            p8asm_sym.set_flags(e, p8asm_sym.flags(e) | p8asm_sym.USED)
+    }
+
+    ; a name at the place was read: its value, also of name.inner.more
+    sub named() {
+        uword e = lookup()
+        used(e)
+        bool plain = nblocks == 0
+        while p8asm_line.text[p8asm_line.pos] == '.' and p8asm_line.is_name_start(p8asm_line.text[p8asm_line.pos + 1]) {
+            plain = false
+            uword inside = 0
+            if e != 0
+                inside = p8asm_sym.child(e)
+            if inside == 0 and not missing {
+                ; (for the message: the part that has nothing inside)
+                ubyte i
+                for i in 0 to p8asm_line.name_len
+                    missing_name[i] = p8asm_line.name[i]
+            }
+            p8asm_line.pos++
+            p8asm_line.name_here(not case_sensitive)
+            e = 0
+            if inside != 0 {
+                e = p8asm_sym.find(inside)
+                used(e)
+            } else {
+                ; nothing is known about it (yet)
+                known = false
+                if first_pass
+                    unsure = true
+                else if final and not missing {
+                    missing = true
+                    missing_named = true
+                }
+                put(0)
+                return
+            }
+        }
+        if p8asm_line.is_underscore(p8asm_line.name[0])
+            symbol(e, scope, true, true)
+        else
+            symbol(e, 0, true, plain)
+    }
+
+    ; the value of the entry e, which is p8asm_line.name's (0: it has none)
+    sub symbol(uword e, uword sc, bool is_named, bool plain) {
         if e != 0 and (p8asm_sym.flags(e) & p8asm_sym.KNOWN) != 0 {
+            if (p8asm_sym.flags(e) & p8asm_sym.MACRO) != 0
+                fail("a macro is no value")
             put(p8asm_sym.value(e))
             return
         }
         known = false
         if first_pass {
             ; (remembered: when it turns out to be small, a size that was decided
-            ;  without it must be decided again)
-            if e == 0
-                e = p8asm_sym.add(sc)
-            if e != 0
-                p8asm_sym.set_flags(e, p8asm_sym.flags(e) | p8asm_sym.SIZED)
+            ;  without it must be decided again.  Inside a block the name can be one of
+            ;  several, so there the source is simply read once more.)
+            if plain {
+                if e == 0
+                    e = p8asm_sym.add(sc)
+                if e != 0
+                    p8asm_sym.set_flags(e, p8asm_sym.flags(e) | p8asm_sym.SIZED)
+            } else
+                unsure = true
         } else if final and not missing {
             ; (said by the assembler, which goes on with the line: the instruction keeps
             ;  its size, and so does everything behind it)
             missing = true
-            missing_named = named
-            if named {
+            missing_named = is_named
+            if is_named {
                 ubyte i
                 for i in 0 to p8asm_line.name_len
                     missing_name[i] = p8asm_line.name[i]
@@ -271,7 +382,7 @@ p8asm_expr {
             index = minus_seen - n
         }
         anonymous_name(sign, index)
-        symbol(0, false)
+        symbol(p8asm_sym.find(0), 0, false, true)
     }
 
     sub anonymous_name(ubyte sign, uword index) {
@@ -327,6 +438,9 @@ p8asm_expr {
                 } else if c == $7e {
                     p8asm_line.pos++
                     put_op(OP_INV)
+                } else if c == '!' {
+                    p8asm_line.pos++
+                    put_op(OP_NOT)
                 } else if c == '\'' or c == '"' {
                     quoted(c)
                     operand = false
@@ -352,37 +466,66 @@ p8asm_expr {
                     p8asm_line.name_here(not case_sensitive)
                     if p8asm_line.name_long
                         fail("name too long")
-                    else if p8asm_line.is_underscore(p8asm_line.name[0])
-                        symbol(scope, true)
                     else
-                        symbol(0, true)
+                        named()
                     operand = false
                 } else
                     fail("a value is expected")
             } else {
                 op = 0
+                ubyte behind = p8asm_line.text[p8asm_line.pos + 1]
                 when c {
                     '+' -> op = OP_ADD
                     '-' -> op = OP_SUB
                     '*' -> op = OP_MUL
                     '/' -> op = OP_DIV
                     '%' -> op = OP_MOD
-                    '&' -> op = OP_AND
-                    $5e -> op = OP_XOR
-                    $7c -> op = OP_OR
-                    '<' -> {
-                        if p8asm_line.text[p8asm_line.pos + 1] == '<' {
+                    '&' -> {
+                        op = OP_AND
+                        if behind == '&' {
                             p8asm_line.pos++
-                            op = OP_SHL
+                            op = OP_LAND
+                        }
+                    }
+                    $5e -> op = OP_XOR
+                    $7c -> {
+                        op = OP_OR
+                        if behind == $7c {
+                            p8asm_line.pos++
+                            op = OP_LOR
+                        }
+                    }
+                    '=' -> {
+                        op = OP_EQ
+                        if behind == '='
+                            p8asm_line.pos++
+                    }
+                    '!' -> {
+                        if behind == '=' {
+                            p8asm_line.pos++
+                            op = OP_NE
                         } else
                             more = false
                     }
+                    '<' -> {
+                        op = OP_LT
+                        if behind == '<' {
+                            p8asm_line.pos++
+                            op = OP_SHL
+                        } else if behind == '=' {
+                            p8asm_line.pos++
+                            op = OP_LE
+                        }
+                    }
                     '>' -> {
-                        if p8asm_line.text[p8asm_line.pos + 1] == '>' {
+                        op = OP_GT
+                        if behind == '>' {
                             p8asm_line.pos++
                             op = OP_SHR
-                        } else
-                            more = false
+                        } else if behind == '=' {
+                            p8asm_line.pos++
+                            op = OP_GE
+                        }
                     }
                     ')' -> {
                         while nops != 0 and ops[nops - 1] != OP_PAREN

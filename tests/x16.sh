@@ -11,7 +11,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 root=$here/..
 work=$(mktemp -d "${TMPDIR:-/tmp}/p8asm_x16.XXXXXX")
 trap 'rm -rf "$work"' EXIT
-[ $# -eq 0 ] && set -- hello allopcodes forward labels data expr modes include gaps cpu
+[ $# -eq 0 ] && set -- hello allopcodes forward labels data expr modes include gaps cpu cond blocks macro enc procs
 if ! p8c -target cx16 -srcdirs "$root/src:$root/io" -out "$work" "$root/cli/asmtest.p8" > "$work/build.log" 2>&1; then
     cat "$work/build.log"
     exit 1

@@ -1,0 +1,3 @@
+nomacro.asm:3: error: there is no macro or directive nowhere
+nomacro.asm:4: error: there is no macro or directive alsonot
+2 error(s)

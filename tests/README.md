@@ -7,7 +7,7 @@
 - `x16.sh`: the module built for the Commander X16 assembles sources of
   `ok/` in x16emu; the programs must be 64tass's.
 
-`ok/allopcodes.asm` is from [cx16assem](https://github.com/irmen/cx16assem)
+`ok/allopcodes.asm` is from [cx16assem](https://codeberg.org/irmen/cx16assem)
 by Irmen de Jong, under the MIT licence:
 
 > Copyright (c) 2021 Irmen de Jong

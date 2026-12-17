@@ -1,0 +1,11 @@
+structure.asm:3: error: no .if is open
+structure.asm:4: error: no .if is open
+structure.asm:5: error: a .bend without its .block
+structure.asm:6: error: a .pend without its .proc
+structure.asm:7: error: an .endm without a .macro
+structure.asm:8: error: a .macro needs a name in front
+structure.asm:11: error: an .if has one .else, and it is the last
+structure.asm:14: error: a .pend without its .proc
+structure.asm:16: error: this needs a value that is defined before the line
+structure.asm:19: error: no such encoding here: klingon
+10 error(s)

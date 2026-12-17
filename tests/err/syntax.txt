@@ -1,8 +1,7 @@
 syntax.asm:3: error: the instruction needs an operand
-syntax.asm:4: error: no instruction: bar
+syntax.asm:4: error: no instruction and no macro: bar
 syntax.asm:5: error: more on the line than is understood
 syntax.asm:6: error: a value is expected
-syntax.asm:7: error: there is no directive nosuch
 syntax.asm:8: error: a ) is missing
 syntax.asm:9: error: a value is expected
 syntax.asm:10: error: a text has no end
@@ -12,4 +11,4 @@ syntax.asm:13: error: the instruction has no such operand
 syntax.asm:14: error: more on the line than is understood
 syntax.asm:15: error: this is no label, instruction or directive
 syntax.asm:16: error: this needs a value that is defined before the line
-14 error(s)
+13 error(s)

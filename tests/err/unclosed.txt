@@ -1,0 +1,2 @@
+unclosed.asm:4: error: an .if has no .endif
+1 error(s)
