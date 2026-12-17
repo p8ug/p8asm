@@ -1,0 +1,424 @@
+; p8asm: expressions.
+;
+; eval() reads one from the place in the line and stops at what does not belong to
+; it: a comma, a closing parenthesis that it did not open, a comment, the line's end.
+; Values are 32 bits with a sign.  Operators, the ones that bind closest first:
+;
+;       - ~ (one value)             negative, every bit turned
+;       * / %
+;       + -
+;       << >>
+;       &
+;       ^
+;       |
+;       < > ` (in front)            the low byte, the high byte, the byte above them:
+;                                   of everything that follows, as 64tass has it
+;
+; A value is a number (12, $0c, %1100), a character ('a'), a name, * for the address
+; of the line, or + and - (++, --) for the labels without a name.
+
+%import p8asm_line
+%import p8asm_sym
+
+p8asm_expr {
+    %option ignore_unused
+
+    ; ---- what the assembler says before ----
+    long pc                         ; the address where the next byte goes
+    long star                       ; the address where the line started: the value of *
+    uword scope                     ; the number of the label that local names belong to
+    uword plus_seen                 ; how many + labels came before this line
+    uword minus_seen                ; ... and - labels
+    bool first_pass
+    bool final                      ; the last pass: a name without a value is an error
+    bool case_sensitive
+    bool ascii                      ; characters are ASCII and become PETSCII
+
+    ; ---- the result ----
+    long value
+    bool known                      ; false: a name in it has no value (yet)
+    bool failed
+    ^^ubyte problem                 ; when failed: what is wrong
+    bool missing                    ; the last pass: a name in it has no value at all
+    bool missing_named              ; ... which is missing_name (else a + or - label)
+    ubyte[p8asm_line.MAX_NAME + 1] missing_name
+
+    const ubyte OP_PAREN = 1
+    const ubyte OP_LOW = 2
+    const ubyte OP_HIGH = 3
+    const ubyte OP_BANK = 4
+    const ubyte OP_OR = 5
+    const ubyte OP_XOR = 6
+    const ubyte OP_AND = 7
+    const ubyte OP_SHL = 8
+    const ubyte OP_SHR = 9
+    const ubyte OP_ADD = 10
+    const ubyte OP_SUB = 11
+    const ubyte OP_MUL = 12
+    const ubyte OP_DIV = 13
+    const ubyte OP_MOD = 14
+    const ubyte OP_NEG = 15
+    const ubyte OP_INV = 16
+    ;                    -  (  <  >  `  |  ^  &  << >> +  -  *  /  %  neg inv
+    ubyte[] strength = [0, 0, 1, 1, 1, 2, 3, 4, 5, 5, 6, 6, 7, 7, 7, 8, 8]
+
+    const ubyte MAX_VALUES = 8
+    const ubyte MAX_OPS = 12
+    long[MAX_VALUES] values
+    ubyte[MAX_OPS] ops
+    ubyte nvalues
+    ubyte nops
+
+    sub fail(str message) {
+        if not failed {
+            failed = true
+            problem = message
+        }
+    }
+
+    sub put(long v) {
+        if nvalues == MAX_VALUES {
+            fail("expression too long")
+            return
+        }
+        values[nvalues] = v
+        nvalues++
+    }
+
+    sub put_op(ubyte op) {
+        if nops == MAX_OPS {
+            fail("expression too long")
+            return
+        }
+        ops[nops] = op
+        nops++
+    }
+
+    ; a character of the source as the program gets it
+    sub converted(ubyte c) -> ubyte {
+        if ascii {
+            if c >= $61 and c <= $7a
+                return c - $20
+            if c >= $41 and c <= $5a
+                return c + $80
+        }
+        return c
+    }
+
+    ; do the operator that is on top
+    sub apply() {
+        nops--
+        ubyte op = ops[nops]
+        if nvalues == 0
+            return
+        long b = values[nvalues - 1]
+        if op >= OP_NEG or op <= OP_BANK {
+            when op {
+                OP_NEG -> b = -b
+                OP_INV -> b = -b - 1
+                OP_LOW -> b = lsb(b) as long
+                OP_HIGH -> b = msb(lsw(b)) as long
+                OP_BANK -> b = lsb(msw(b)) as long
+                else -> { }
+            }
+            values[nvalues - 1] = b
+            return
+        }
+        if nvalues < 2
+            return
+        nvalues--
+        long a = values[nvalues - 1]
+        ubyte n
+        when op {
+            OP_OR -> a |= b
+            OP_XOR -> a ^= b
+            OP_AND -> a &= b
+            OP_ADD -> a += b
+            OP_SUB -> a -= b
+            OP_MUL -> a *= b
+            OP_DIV, OP_MOD -> {
+                if b == 0 {
+                    if known
+                        fail("division by zero")
+                    a = 0
+                } else if op == OP_DIV
+                    a /= b
+                else
+                    a %= b
+            }
+            OP_SHL -> {
+                n = 32
+                if b >= 0 and b < 32
+                    n = lsb(b)
+                repeat n
+                    a += a
+            }
+            OP_SHR -> {
+                n = 32
+                if b >= 0 and b < 32
+                    n = lsb(b)
+                repeat n
+                    a >>= 1
+            }
+            else -> { }
+        }
+        values[nvalues - 1] = a
+    }
+
+    sub digit_of(ubyte c) -> ubyte {
+        ; a hex digit's value, 255 when it is none
+        if c >= '0' and c <= '9'
+            return c - '0'
+        c = p8asm_line.lower(c)
+        if c >= 'a' and c <= 'f'
+            return c - 'a' + 10
+        return 255
+    }
+
+    sub number(ubyte base) {
+        long v = 0
+        ubyte digits = 0
+        repeat {
+            ubyte d = digit_of(p8asm_line.text[p8asm_line.pos])
+            if d >= base
+                break
+            v = v * base + d
+            digits++
+            p8asm_line.pos++
+        }
+        if digits == 0
+            fail("a number has no digits")
+        put(v)
+    }
+
+    ; Characters in quotes as a number: the first is the low byte (up to four).  A
+    ; quote in them is written twice.
+    sub quoted(ubyte quote) {
+        long v = 0
+        ubyte n = 0
+        p8asm_line.pos++
+        repeat {
+            ubyte c = p8asm_line.text[p8asm_line.pos]
+            if c == 0 {
+                fail("a text has no end")
+                return
+            }
+            p8asm_line.pos++
+            if c == quote {
+                if p8asm_line.text[p8asm_line.pos] != quote
+                    break
+                p8asm_line.pos++
+            }
+            c = converted(c)
+            when n {
+                0 -> v = c as long
+                1 -> v |= mklong2(0, mkword(c, 0))
+                2 -> v |= mklong2(c as uword, 0)
+                3 -> v |= mklong2(mkword(c, 0), 0)
+                else -> fail("a text is too long for a number")
+            }
+            n++
+        }
+        if n == 0
+            fail("an empty text is no number")
+        put(v)
+    }
+
+    ; the value of p8asm_line.name
+    sub symbol(uword sc, bool named) {
+        uword e = p8asm_sym.find(sc)
+        if e != 0 and (p8asm_sym.flags(e) & p8asm_sym.KNOWN) != 0 {
+            put(p8asm_sym.value(e))
+            return
+        }
+        known = false
+        if first_pass {
+            ; (remembered: when it turns out to be small, a size that was decided
+            ;  without it must be decided again)
+            if e == 0
+                e = p8asm_sym.add(sc)
+            if e != 0
+                p8asm_sym.set_flags(e, p8asm_sym.flags(e) | p8asm_sym.SIZED)
+        } else if final and not missing {
+            ; (said by the assembler, which goes on with the line: the instruction keeps
+            ;  its size, and so does everything behind it)
+            missing = true
+            missing_named = named
+            if named {
+                ubyte i
+                for i in 0 to p8asm_line.name_len
+                    missing_name[i] = p8asm_line.name[i]
+            }
+        }
+        put(0)
+    }
+
+    ; a run of + or - that stands for a label without a name
+    sub anonymous(ubyte sign, ubyte n) {
+        uword index
+        if sign == '+'
+            index = plus_seen + n - 1
+        else {
+            if n > minus_seen {
+                known = false
+                if final and not missing {
+                    missing = true
+                    missing_named = false
+                }
+                put(0)
+                return
+            }
+            index = minus_seen - n
+        }
+        anonymous_name(sign, index)
+        symbol(0, false)
+    }
+
+    sub anonymous_name(ubyte sign, uword index) {
+        p8asm_line.name[0] = sign
+        p8asm_line.name[1] = lsb(index)
+        p8asm_line.name[2] = msb(index)
+        p8asm_line.name_len = 3
+        p8asm_line.name_long = false
+    }
+
+    ; Reads an expression.  False when it is wrong (failed, problem).
+    sub eval() -> bool {
+        nvalues = 0
+        nops = 0
+        known = true
+        failed = false
+        missing = false
+        bool operand = true         ; a value is expected (else an operator)
+        bool more = true
+        ubyte c
+        ubyte op
+        while more and not failed {
+            p8asm_line.skip()
+            c = p8asm_line.text[p8asm_line.pos]
+            if operand {
+                if p8asm_line.is_digit(c) {
+                    number(10)
+                    operand = false
+                } else if c == '$' {
+                    p8asm_line.pos++
+                    number(16)
+                    operand = false
+                } else if c == '%' {
+                    p8asm_line.pos++
+                    number(2)
+                    operand = false
+                } else if c == '*' {
+                    p8asm_line.pos++
+                    put(star)
+                    operand = false
+                } else if c == '(' {
+                    p8asm_line.pos++
+                    put_op(OP_PAREN)
+                } else if c == '<' {
+                    p8asm_line.pos++
+                    put_op(OP_LOW)
+                } else if c == '>' {
+                    p8asm_line.pos++
+                    put_op(OP_HIGH)
+                } else if c == $60 {
+                    p8asm_line.pos++
+                    put_op(OP_BANK)
+                } else if c == $7e {
+                    p8asm_line.pos++
+                    put_op(OP_INV)
+                } else if c == '\'' or c == '"' {
+                    quoted(c)
+                    operand = false
+                } else if c == '+' or c == '-' {
+                    ; ++ and -- alone are labels without a name; else a sign
+                    ubyte n = 1
+                    while p8asm_line.text[p8asm_line.pos + n] == c
+                        n++
+                    ubyte after = p8asm_line.pos + n
+                    while p8asm_line.text[after] == ' ' or p8asm_line.text[after] == 9
+                        after++
+                    ubyte d = p8asm_line.text[after]
+                    if d == 0 or d == ';' or d == ',' or d == ')' {
+                        p8asm_line.pos += n
+                        anonymous(c, n)
+                        operand = false
+                    } else {
+                        p8asm_line.pos++
+                        if c == '-'
+                            put_op(OP_NEG)
+                    }
+                } else if p8asm_line.is_name_start(c) {
+                    p8asm_line.name_here(not case_sensitive)
+                    if p8asm_line.name_long
+                        fail("name too long")
+                    else if p8asm_line.is_underscore(p8asm_line.name[0])
+                        symbol(scope, true)
+                    else
+                        symbol(0, true)
+                    operand = false
+                } else
+                    fail("a value is expected")
+            } else {
+                op = 0
+                when c {
+                    '+' -> op = OP_ADD
+                    '-' -> op = OP_SUB
+                    '*' -> op = OP_MUL
+                    '/' -> op = OP_DIV
+                    '%' -> op = OP_MOD
+                    '&' -> op = OP_AND
+                    $5e -> op = OP_XOR
+                    $7c -> op = OP_OR
+                    '<' -> {
+                        if p8asm_line.text[p8asm_line.pos + 1] == '<' {
+                            p8asm_line.pos++
+                            op = OP_SHL
+                        } else
+                            more = false
+                    }
+                    '>' -> {
+                        if p8asm_line.text[p8asm_line.pos + 1] == '>' {
+                            p8asm_line.pos++
+                            op = OP_SHR
+                        } else
+                            more = false
+                    }
+                    ')' -> {
+                        while nops != 0 and ops[nops - 1] != OP_PAREN
+                            apply()
+                        if nops == 0
+                            more = false        ; not ours: the expression ends in front of it
+                        else {
+                            nops--
+                            p8asm_line.pos++
+                        }
+                    }
+                    else -> more = false
+                }
+                if op != 0 {
+                    while nops != 0 and strength[ops[nops - 1]] >= strength[op]
+                        apply()
+                    put_op(op)
+                    p8asm_line.pos++
+                    operand = true
+                }
+            }
+        }
+        if failed
+            return false
+        if operand {
+            fail("a value is expected")
+            return false
+        }
+        while nops != 0 {
+            if ops[nops - 1] == OP_PAREN {
+                fail("a ) is missing")
+                return false
+            }
+            apply()
+        }
+        value = values[0]
+        return not failed
+    }
+}

@@ -1,0 +1,64 @@
+#!/bin/sh
+# The module on a 6502: builds cli/asmtest.p8 for the Commander X16, lets it assemble
+# sources of tests/ok in x16emu and compares each program with 64tass's.
+#
+# The sources are ASCII here and PETSCII on the machine, so each is converted first
+# (small letters to PETSCII's small letters, capitals to its capitals); 64tass reads
+# the ASCII file with -a, which makes the same of its texts.
+#
+# Usage: tests/x16.sh [names...]      (needs p8c, 64tass, x16emu and python3)
+here=$(cd "$(dirname "$0")" && pwd)
+root=$here/..
+work=$(mktemp -d "${TMPDIR:-/tmp}/p8asm_x16.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+[ $# -eq 0 ] && set -- hello allopcodes forward labels data expr modes include gaps cpu
+if ! p8c -target cx16 -srcdirs "$root/src:$root/io" -out "$work" "$root/cli/asmtest.p8" > "$work/build.log" 2>&1; then
+    cat "$work/build.log"
+    exit 1
+fi
+petscii() {
+    python3 -c '
+import sys
+out = bytearray()
+for c in open(sys.argv[1], "rb").read():
+    if 0x61 <= c <= 0x7a: c -= 0x20
+    elif 0x41 <= c <= 0x5a: c += 0x80
+    elif c == 0x0a: c = 0x0d
+    out.append(c)
+open(sys.argv[2], "wb").write(out)' "$1" "$2"
+}
+same=0
+different=0
+for name in "$@"; do
+    rm -f "$work"/*.ASM "$work"/*.INC "$work"/TEST.PRG "$work/echo"
+    petscii "$here/ok/$name.asm" "$work/TEST.ASM"
+    for extra in "$here"/ok/*.inc; do
+        petscii "$extra" "$work/$(basename "$extra" | tr a-z A-Z)"
+    done
+    cp "$here/ok/include.bin" "$work/INCLUDE.BIN"
+    flags=$(sed -n '1s/^;! *//p' "$here/ok/$name.asm")
+    (cd "$here/ok" && 64tass -q -a $flags -o "$work/test.ref" "$name.asm" > "$work/tass.log" 2>&1)
+    (cd "$work" && SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy exec x16emu -prg asmtest.prg -run -warp -echo iso > echo 2>&1 < /dev/null) &
+    emulator=$!
+    ticks=0
+    while kill -0 $emulator 2> /dev/null && [ $ticks -lt 300 ]; do
+        if tr -d '\000\r' < "$work/echo" | grep -q 'OK \$\| ERRORS'; then
+            break
+        fi
+        sleep 0.2
+        ticks=$((ticks + 1))
+    done
+    sleep 0.3
+    kill $emulator 2> /dev/null
+    wait $emulator 2> /dev/null
+    said=$(tr -d '\000\r' < "$work/echo" | grep -o 'OK \$.*\|[0-9]* ERRORS\|.*ERROR: .*' | tail -3 | tr '\n' ' ')
+    if cmp -s "$work/test.ref" "$work/TEST.PRG"; then
+        same=$((same + 1))
+        echo "ok: $name ($said)"
+    else
+        different=$((different + 1))
+        echo "DIFFERENT: $name: $said"
+    fi
+done
+echo "p8asm on the X16: $same as 64tass, $different different"
+[ $different -eq 0 ]

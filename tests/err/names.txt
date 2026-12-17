@@ -1,0 +1,4 @@
+names.asm:4: error: defined twice: l1
+names.asm:6: error: defined twice: x1
+names.asm:8: error: defined twice: _loc
+3 error(s)

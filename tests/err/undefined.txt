@@ -1,0 +1,6 @@
+undefined.asm:3: error: not defined: nowhere
+undefined.asm:4: error: not defined: _local
+undefined.asm:5: error: there is no such + or - label
+undefined.asm:6: error: there is no such + or - label
+undefined.asm:7: error: not defined: second
+5 error(s)

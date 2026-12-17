@@ -1,0 +1,10 @@
+values.asm:3: error: the value does not fit in a byte
+values.asm:4: error: the value does not fit in a byte
+values.asm:5: error: the address does not fit in 16 bits
+values.asm:6: error: the branch is too far
+values.asm:7: error: a value does not fit
+values.asm:8: error: a value does not fit
+values.asm:9: error: a value does not fit
+values.asm:10: error: the value does not fit in a byte
+values.asm:11: error: the address must be in the zero page here
+9 error(s)

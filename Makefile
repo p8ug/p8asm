@@ -1,0 +1,36 @@
+# p8asm: a 6502 assembler as a Prog8 module, and its command for the host.
+#
+#   make            build/p8asm, the command (needs p8c)
+#   make test       every file of tests/ against 64tass and the expected errors
+#   make x16        the module on a Commander X16 in x16emu, against 64tass
+#   make check      does the module build for the 6502 machines?
+
+P8C ?= p8c
+SRCDIRS = src:io
+SOURCES = $(wildcard src/*.p8 io/*.p8) cli/p8asmcli.p8
+
+build/p8asm: $(SOURCES)
+	@mkdir -p build
+	$(P8C) -target llvm64 -srcdirs $(SRCDIRS) -o $@ cli/p8asmcli.p8
+
+src/p8asm_ops.p8: tools/gen_ops.py
+	python3 tools/gen_ops.py > $@
+
+test: build/p8asm
+	@tests/run.sh build/p8asm
+
+x16:
+	@tests/x16.sh
+
+check:
+	@for t in cx16 c64 c128 mega65; do \
+		mkdir -p build/$$t; \
+		$(P8C) -target $$t -srcdirs $(SRCDIRS) -out build/$$t cli/asmtest.p8 > build/check.log 2>&1 \
+			&& echo "$$t: $$(wc -c < build/$$t/asmtest.prg | tr -d ' ') bytes" \
+			|| { echo "$$t: does not build"; grep -v warning build/check.log | head -3; exit 1; }; \
+	done
+
+clean:
+	rm -rf build
+
+.PHONY: test x16 check clean

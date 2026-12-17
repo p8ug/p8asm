@@ -1,0 +1,20 @@
+[package]
+name = "p8asm"
+description = "A 6502 and 65C02 assembler for source in 64tass's syntax, as a module: labels, expressions, data, included files."
+license = "MIT"
+prog8 = "14"
+docs = ["README.md"]
+# p8asm_io is where the source comes from, where the program goes and what is done
+# with an error.  The one here reads and writes files with diskio; a program
+# that keeps its source elsewhere has its own (p8lib srcdirs -own).
+replaceable = ["p8asm_io"]
+
+[targets]
+c128 = ["src", "io"]
+c64 = ["src", "io"]
+cx16 = ["src", "io"]
+mega65 = ["src", "io"]
+llvm64 = ["src", "io"]
+rp6502 = ["src"]
+
+[dependencies]

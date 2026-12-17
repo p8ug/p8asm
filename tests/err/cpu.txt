@@ -1,0 +1,7 @@
+cpu.asm:3: error: that is the 65C02's (.cpu "65c02")
+cpu.asm:4: error: that is the 65C02's (.cpu "65c02")
+cpu.asm:5: error: that is the 65C02's (.cpu "65c02")
+cpu.asm:6: error: that is the 65C02's (.cpu "65c02")
+cpu.asm:8: error: no such processor here: 65816
+cpu.asm:9: error: division by zero
+6 error(s)
