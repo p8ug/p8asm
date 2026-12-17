@@ -163,6 +163,30 @@ closes a file for the one it includes and opens it again afterwards.
 `p8asm_out.load_address`), `out/memory` keeps all 64 KB and writes the file
 at the end.
 
+### In a program with overlays
+
+The module's code can go into overlays (p8c's `%overlay`), block by block
+or subroutine by subroutine; `tests/overlays.p8inc` is one way to cut it.
+Its blocks have `%option overlay_data`, so the messages and the
+instructions' tables (about 2 KB) are in the overlays with the code that
+names them and not in main memory.  What that asks:
+
+- `p8asm_line` stays in main memory.  It has `%option overlay_safe`:
+  the other blocks hand it their texts, and it keeps a message as a copy
+  (`p8asm_line.message`) before the message goes anywhere else.
+- `p8asm_ops` goes into an overlay whole, or stays in main memory with its
+  tables (about 600 bytes).
+- `p8asm_io.report` gets its message in main memory, never in an overlay,
+  so it can be anywhere (the detail is a name the module read, or the
+  file name that `assemble` was given).  The message is
+  `p8asm_line.message`, which the next error overwrites: a `report` that
+  keeps messages copies them.
+- `p8asm_io` and `p8asm_out` need no option.  One that has texts of its
+  own and is in an overlay can take `%option overlay_data` under p8c's
+  rules for it (`docs/OVERLAYS.md` there).
+
+In a program without overlays the options say nothing.
+
 The module builds with [p8p8](https://github.com/gillham/p8p8) (`p8c`) for
 the Commander X16, the C64, the C128, the MEGA65 and the host.  With the
 small driver `cli/asmtest.p8` it is about 28 KB on those machines.  For
@@ -210,7 +234,8 @@ the names can live there.
 `make test` assembles the sources of `tests/ok` with 64tass and with p8asm
 and compares the programs, and checks what p8asm says about the ones in
 `tests/err`.  `make x16` builds the module for the Commander X16 and does
-the same in x16emu, with the sources as PETSCII.  `make check` builds it
+the same in x16emu, with the sources as PETSCII, once as one program and
+once with the module in four overlays.  `make check` builds it
 for each 6502 machine.  `tests/time64.sh` times it on a C64 in VICE, `tests/p8c.sh` compares
 programs that p8c writes.
 

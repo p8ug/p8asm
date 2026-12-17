@@ -4,8 +4,10 @@
   (`run.sh`).  A first line `;! -a -c` has options for both.
 - `err/*.asm`: sources with mistakes, and beside each what p8asm must say
   (`.txt`).
-- `x16.sh`: the module built for the Commander X16 assembles sources of
-  `ok/` in x16emu; the programs must be 64tass's.
+- `x16.sh`: the module built for the Commander X16 assembles the sources
+  of `ok/` and `err/` in x16emu; the programs must be 64tass's, the
+  messages the ones of the `.txt`.  With `OVERLAYS=1` the module is in
+  four overlays (`overlays.p8inc`), its texts with it.
 
 `ok/allopcodes.asm` is from [cx16assem](https://codeberg.org/irmen/cx16assem)
 by Irmen de Jong, under the MIT licence:

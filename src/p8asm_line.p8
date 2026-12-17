@@ -1,7 +1,8 @@
-; p8asm: the line that is being read, and the place in it.
+; p8asm: the line that is being read, and the place in it; the message of an error.
+%import strings
 
 p8asm_line {
-    %option ignore_unused
+    %option ignore_unused, overlay_safe
 
     const ubyte MAX_NAME = 47       ; a name's longest length
 
@@ -11,6 +12,30 @@ p8asm_line {
     ubyte[MAX_NAME + 1] name        ; the name that name_here() read
     ubyte name_len
     bool name_long                  ; it was longer than MAX_NAME: the rest is cut off
+
+    ; The other blocks have "%option overlay_data": in a program with overlays their
+    ; texts are in the overlay of the code that names them, where no other overlay and
+    ; no code in main memory finds them.  So a text that leaves its subroutine is given
+    ; to this block first, which is called with the overlay still there ("%option
+    ; overlay_safe") and belongs in main memory.
+    const ubyte MAX_MESSAGE = 63
+    ubyte[MAX_MESSAGE + 1] message  ; the message that keep() or fail() was given last
+    ubyte[1] nothing                ; an empty text
+    bool failed                     ; an expression is wrong: message says how
+
+    ; a copy of a message in main memory
+    sub keep(str words) -> str {
+        void strings.ncopy(words, message, MAX_MESSAGE)
+        return message
+    }
+
+    ; an expression is wrong; its first mistake is the one that is said
+    sub fail(str words) {
+        if not failed {
+            failed = true
+            void strings.ncopy(words, message, MAX_MESSAGE)
+        }
+    }
 
     ; the character at the place, 0 at the line's end
     inline sub cur() -> ubyte {

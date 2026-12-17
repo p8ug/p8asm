@@ -6,13 +6,24 @@
 # (small letters to PETSCII's small letters, capitals to its capitals); 64tass reads
 # the ASCII file with -a, which makes the same of its texts.
 #
-# Usage: tests/x16.sh [names...]      (needs p8c, 64tass, x16emu and python3)
+# With OVERLAYS=1 the driver is built with the module spread over three overlays
+# (tests/overlays.p8inc), its texts in them: what "%option overlay_data" asks of the
+# module is tried that way.  A name with a directory (err/values) is a source of that
+# directory of tests/; one with mistakes is tried by its messages (the .txt beside it).
+#
+# Usage: [OVERLAYS=1] tests/x16.sh [names...]      (needs p8c, 64tass, x16emu and python3)
 here=$(cd "$(dirname "$0")" && pwd)
 root=$here/..
 work=$(mktemp -d "${TMPDIR:-/tmp}/p8asm_x16.XXXXXX")
 trap 'rm -rf "$work"' EXIT
-[ $# -eq 0 ] && set -- hello allopcodes forward labels data expr modes include gaps cpu cond blocks macro enc procs bss inner basicline longbranch
-if ! p8c -target cx16 -srcdirs "$root/src:$root/io:$root/out/stream" -out "$work" "$root/cli/asmtest.p8" > "$work/build.log" 2>&1; then
+[ $# -eq 0 ] && set -- hello allopcodes forward labels data expr modes include gaps cpu cond blocks macro enc procs bss inner basicline longbranch err/cpu err/macroargs err/names err/nomacro err/says err/structure err/syntax err/tier3 err/unclosed err/undefined err/values
+mkdir "$work/driver"
+if [ -n "$OVERLAYS" ]; then
+    cat "$here/overlays.p8inc" "$root/cli/asmtest.p8" > "$work/driver/asmtest.p8"
+else
+    cp "$root/cli/asmtest.p8" "$work/driver/asmtest.p8"
+fi
+if ! p8c -target cx16 -srcdirs "$root/src:$root/io:$root/out/stream" -out "$work" "$work/driver/asmtest.p8" > "$work/build.log" 2>&1; then
     cat "$work/build.log"
     exit 1
 fi
@@ -31,13 +42,16 @@ same=0
 different=0
 for name in "$@"; do
     rm -f "$work"/*.ASM "$work"/*.INC "$work"/TEST.PRG "$work/echo"
-    petscii "$here/ok/$name.asm" "$work/TEST.ASM"
+    source=$here/ok/$name.asm
+    case $name in */*) source=$here/$name.asm ;; esac
+    petscii "$source" "$work/TEST.ASM"
     for extra in "$here"/ok/*.inc; do
         petscii "$extra" "$work/$(basename "$extra" | tr a-z A-Z)"
     done
     cp "$here/ok/include.bin" "$work/INCLUDE.BIN"
-    flags=$(sed -n '1s/^;! *//p' "$here/ok/$name.asm")
-    (cd "$here/ok" && 64tass -q -a $flags -o "$work/test.ref" "$name.asm" > "$work/tass.log" 2>&1)
+    flags=$(sed -n '1s/^;! *//p' "$source")
+    rm -f "$work/test.ref"
+    (cd "$(dirname "$source")" && 64tass -q -a $flags -o "$work/test.ref" "$(basename "$source")" > "$work/tass.log" 2>&1)
     # (the options for the driver: letters in a file, in PETSCII's small letters)
     rm -f "$work/TEST.OPT"
     opt=
@@ -59,7 +73,24 @@ for name in "$@"; do
     kill $emulator 2> /dev/null
     wait $emulator 2> /dev/null
     said=$(tr -d '\000\r' < "$work/echo" | grep -o 'OK \$.*\|[0-9]* ERRORS\|.*ERROR: .*' | tail -3 | tr '\n' ' ')
-    if cmp -s "$work/test.ref" "$work/TEST.PRG"; then
+    if [ -f "${source%.asm}.txt" ]; then
+        # (a source with mistakes: the messages, in small letters: the machine's are capitals,
+        # and PETSCII's capitals other bytes)
+        python3 -c '
+import re, sys
+text = open(sys.argv[1], "rb").read().decode("utf-8", "replace").replace("\0", "").replace("\r", "")
+text = "".join(chr(ord(c) - 0x60) if 0xc1 <= ord(c) <= 0xda else c for c in text).lower()
+for line in re.findall(r"test\.asm:(\d+: error: .*)", text): print(line)' "$work/echo" > "$work/said"
+        grep 'error: ' "${source%.asm}.txt" | tr A-Z a-z | sed "s/^$(basename "$source")://" > "$work/expected"
+        if cmp -s "$work/said" "$work/expected"; then
+            same=$((same + 1))
+            echo "ok: $name ($(wc -l < "$work/said" | tr -d ' ') messages)"
+        else
+            different=$((different + 1))
+            echo "DIFFERENT: $name"
+            diff "$work/expected" "$work/said" | head -10
+        fi
+    elif cmp -s "$work/test.ref" "$work/TEST.PRG"; then
         same=$((same + 1))
         echo "ok: $name ($said)"
     else
@@ -67,5 +98,5 @@ for name in "$@"; do
         echo "DIFFERENT: $name: $said"
     fi
 done
-echo "p8asm on the X16: $same as 64tass, $different different"
+echo "p8asm on the X16: $same as expected, $different different"
 [ $different -eq 0 ]

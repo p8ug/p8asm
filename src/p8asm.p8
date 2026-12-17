@@ -18,7 +18,7 @@
 %import p8asm_out
 
 p8asm {
-    %option ignore_unused
+    %option ignore_unused, overlay_data
 
     ; ---- options, set before assemble() ----
     bool case_sensitive = false     ; names in capitals and in small letters are different
@@ -135,7 +135,7 @@ p8asm {
         bool loud = false
         while errors == 0 {
             if pass == MAX_PASSES {
-                error("the sizes of the instructions do not settle")
+                error(p8asm_line.keep("the sizes of the instructions do not settle"))
                 break
             }
             bool open_ends = resize or p8asm_expr.unsure or macro_missing or flipped
@@ -152,7 +152,7 @@ p8asm {
             quiet = false
             p8asm_expr.final = false
             if any_output and not p8asm_out.end()
-                error("cannot write the program")
+                error(p8asm_line.keep("cannot write the program"))
             if loud
                 break
             if changed or flipped
@@ -205,7 +205,7 @@ p8asm {
         p8asm_expr.unsure = false
         flipped = false
         if not p8asm_io.open(name) {
-            error_with("cannot read", name)
+            error_with(p8asm_line.keep("cannot read"), name)
             return
         }
         stop = false
@@ -213,7 +213,7 @@ p8asm {
             statement()
             if errors >= MAX_ERRORS or unsaid_errors >= MAX_ERRORS {
                 if not gave_up and not quiet
-                    p8asm_io.report("too many errors", "")
+                    p8asm_io.report(p8asm_line.keep("too many errors"), p8asm_line.nothing)
                 gave_up = not quiet
                 break
             }
@@ -223,11 +223,11 @@ p8asm {
 
         if errors == 0 {
             if capturing
-                error("a .macro has no .endm")
+                error(p8asm_line.keep("a .macro has no .endm"))
             else if nifs != 0
-                error("an .if has no .endif")
+                error(p8asm_line.keep("an .if has no .endif"))
             else if p8asm_expr.nblocks != 0
-                error("a .block or .proc has no end")
+                error(p8asm_line.keep("a .block or .proc has no end"))
         }
         p8asm_io.close()
     }
@@ -294,7 +294,7 @@ p8asm {
             return
         }
         errors++
-        p8asm_io.report(message, "")
+        p8asm_io.report(message, p8asm_line.nothing)
     }
 
     sub error_with(str message, str detail) {
@@ -314,20 +314,20 @@ p8asm {
             if p8asm_expr.inexact {
                 ; (name = 1.5 is taken, as a name without a value)
                 if not fractions_ok
-                    error("a number with a fraction has no value here")
+                    error(p8asm_line.keep("a number with a fraction has no value here"))
                 p8asm_expr.known = false
                 p8asm_expr.missing = false
                 return true
             }
             if p8asm_expr.missing {
                 if p8asm_expr.missing_named
-                    error_with("not defined:", p8asm_expr.missing_name)
+                    error_with(p8asm_line.keep("not defined:"), p8asm_expr.missing_name)
                 else
-                    error("there is no such + or - label")
+                    error(p8asm_line.keep("there is no such + or - label"))
             }
             return true
         }
-        error(p8asm_expr.problem)
+        error(p8asm_line.message)
         return false
     }
 
@@ -337,7 +337,7 @@ p8asm {
             return false
         if not p8asm_expr.known {
             if p8asm_expr.first_pass
-                error("this needs a value that is defined before the line")
+                error(p8asm_line.keep("this needs a value that is defined before the line"))
             return false
         }
         return true
@@ -345,7 +345,7 @@ p8asm {
 
     sub end_of_line() {
         if not p8asm_line.at_end()
-            error("more on the line than is understood")
+            error(p8asm_line.keep("more on the line than is understood"))
     }
 
     ; ---- the program's bytes ----
@@ -358,7 +358,7 @@ p8asm {
         if p8asm_expr.final and not p8asm_expr.in_struct {
             if p8asm_expr.pc > $ffff or p8asm_expr.pc < 0 {
                 if not back_said
-                    error("the program goes beyond $ffff")
+                    error(p8asm_line.keep("the program goes beyond $ffff"))
                 back_said = true
             } else {
                 if not any_output {
@@ -366,7 +366,7 @@ p8asm {
                     first_address = lsw(p8asm_expr.pc)
                     end_address = p8asm_expr.pc
                     if not p8asm_out.begin(first_address) {
-                        error("cannot write the program")
+                        error(p8asm_line.keep("cannot write the program"))
                         back_said = true
                     }
                 }
@@ -378,7 +378,7 @@ p8asm {
                         end_address = p8asm_expr.pc + 1
                 } else if p8asm_expr.pc < end_address {
                     if not back_said
-                        error("the address goes back to before bytes that are written")
+                        error(p8asm_line.keep("the address goes back to before bytes that are written"))
                     back_said = true
                 } else {
                     ; (a gap in the middle is filled with zeros, as 64tass does)
@@ -415,7 +415,7 @@ p8asm {
     ; The entry of p8asm_line.name, which the line defines; 0 when it cannot be had.
     sub define_begin(bool label) -> uword {
         if p8asm_line.name_long {
-            error_with("name too long:", p8asm_line.name)
+            error_with(p8asm_line.keep("name too long:"), p8asm_line.name)
             return 0
         }
         uword sc = 0
@@ -434,7 +434,7 @@ p8asm {
         if e == 0
             e = p8asm_sym.add(sc)
         if e == 0
-            error("no memory left for names")
+            error(p8asm_line.keep("no memory left for names"))
         return e
     }
 
@@ -445,9 +445,9 @@ p8asm {
         if p8asm_sym.pass_of(e) == pass {
             p8asm_sym.get_name(e)
             if p8asm_line.name[0] == '+' or p8asm_line.name[0] == '-'
-                error("p8asm: a label without a name twice")
+                error(p8asm_line.keep("p8asm: a label without a name twice"))
             else
-                error_with("defined twice:", p8asm_line.name)
+                error_with(p8asm_line.keep("defined twice:"), p8asm_line.name)
             return
         }
         if pass == 1 {
@@ -517,7 +517,7 @@ p8asm {
         uword inside = 0
         while p8asm_line.cur() == '.' and p8asm_line.is_name_start(p8asm_line.text[p8asm_line.pos + 1]) {
             if e == 0 or path_len == MAX_PATH {
-                error("no memory left for names, or too many dots")
+                error(p8asm_line.keep("no memory left for names, or too many dots"))
                 return
             }
             inside = p8asm_sym.child(e)
@@ -567,7 +567,7 @@ p8asm {
         if e == 0
             e = p8asm_sym.add(0)
         if e == 0
-            error("no memory left for names")
+            error(p8asm_line.keep("no memory left for names"))
         define_end(e, p8asm_expr.pc, true, true)
     }
 
@@ -603,7 +603,7 @@ p8asm {
             p8asm_line.pos++
             p8asm_line.skip()
             if p8asm_line.cur() != '=' {
-                error("= expected behind *")
+                error(p8asm_line.keep("= expected behind *"))
                 return
             }
             p8asm_line.pos++
@@ -624,7 +624,7 @@ p8asm {
             return
         }
         if not p8asm_line.is_name_start(c) {
-            error("this is no label, instruction or directive")
+            error(p8asm_line.keep("this is no label, instruction or directive"))
             return
         }
         p8asm_line.name_here(not case_sensitive)
@@ -666,6 +666,7 @@ p8asm {
         ubyte p = p8asm_line.pos
         if p8asm_line.text[p] != '.'
             return false
+        str macro_word = "macro"
         ubyte i
         for i in 0 to 4 {
             if p8asm_line.lower(p8asm_line.text[p + 1 + i]) != macro_word[i]
@@ -673,7 +674,6 @@ p8asm {
         }
         return not p8asm_line.is_name_char(p8asm_line.text[p + 6])
     }
-    str macro_word = "macro"
 
     ; the number of the instruction whose name is p8asm_line.name
     sub instruction_named() -> ubyte {
@@ -697,7 +697,7 @@ p8asm {
         if c == '#' and p8asm_line.is_name_start(p8asm_line.text[p8asm_line.pos + 1])
             p8asm_line.pos++
         else if c == '#' {
-            error("more on the line than is understood")
+            error(p8asm_line.keep("more on the line than is understood"))
             return
         }
         if p8asm_line.is_name_start(p8asm_line.cur()) {
@@ -711,10 +711,10 @@ p8asm {
             }
             if macro_call()
                 return
-            error_with("no instruction and no macro:", p8asm_line.name)
+            error_with(p8asm_line.keep("no instruction and no macro:"), p8asm_line.name)
             return
         }
-        error("more on the line than is understood")
+        error(p8asm_line.keep("more on the line than is understood"))
     }
 
     ; * = address
@@ -722,7 +722,7 @@ p8asm {
         if not expr_now()
             return
         if p8asm_expr.value < 0 or p8asm_expr.value > $ffff {
-            error("an address is 0 to $ffff")
+            error(p8asm_line.keep("an address is 0 to $ffff"))
             return
         }
         p8asm_expr.pc = p8asm_expr.value
@@ -779,9 +779,9 @@ p8asm {
 
     sub no_such_operand(ubyte instruction, ubyte mode1, ubyte mode2) {
         if not c02 and (p8asm_ops.has(instruction, mode1, true) or p8asm_ops.has(instruction, mode2, true))
-            error("that is the 65C02's (.cpu \"65c02\")")
+            error(p8asm_line.keep("that is the 65C02's (.cpu \"65c02\")"))
         else
-            error("the instruction has no such operand")
+            error(p8asm_line.keep("the instruction has no such operand"))
     }
 
     sub one_byte(ubyte instruction, ubyte mode) {
@@ -791,7 +791,7 @@ p8asm {
         }
         emit(p8asm_ops.found_opcode)
         if p8asm_expr.final and p8asm_expr.known and (p8asm_expr.value < -128 or p8asm_expr.value > 255)
-            error("the value does not fit in a byte")
+            error(p8asm_line.keep("the value does not fit in a byte"))
         emit(lsb(p8asm_expr.value))
         end_of_line()
     }
@@ -805,12 +805,12 @@ p8asm {
         } else if p8asm_ops.has(instruction, long_mode, c02) {
             emit(p8asm_ops.found_opcode)
             if p8asm_expr.final and p8asm_expr.known and (p8asm_expr.value < 0 or p8asm_expr.value > $ffff)
-                error("the address does not fit in 16 bits")
+                error(p8asm_line.keep("the address does not fit in 16 bits"))
             emit_word(lsw(p8asm_expr.value))
         } else if p8asm_ops.has(instruction, short_mode, c02) {
             emit(p8asm_ops.found_opcode)
             if p8asm_expr.final and p8asm_expr.known
-                error("the address must be in the zero page here")
+                error(p8asm_line.keep("the address must be in the zero page here"))
             emit(lsb(p8asm_expr.value))
         } else {
             no_such_operand(instruction, short_mode, long_mode)
@@ -825,9 +825,9 @@ p8asm {
             if p8asm_ops.has(instruction, p8asm_ops.IMP, c02) or p8asm_ops.has(instruction, p8asm_ops.ACC, c02)
                 emit(p8asm_ops.found_opcode)
             else if p8asm_ops.has(instruction, p8asm_ops.IMP, true) or p8asm_ops.has(instruction, p8asm_ops.ACC, true)
-                error("that is the 65C02's (.cpu \"65c02\")")
+                error(p8asm_line.keep("that is the 65C02's (.cpu \"65c02\")"))
             else
-                error("the instruction needs an operand")
+                error(p8asm_line.keep("the instruction needs an operand"))
             return
         }
         ubyte c = p8asm_line.cur()
@@ -855,7 +855,7 @@ p8asm {
             if index_register('x') {
                 p8asm_line.skip()
                 if p8asm_line.cur() != ')' {
-                    error(") expected")
+                    error(p8asm_line.keep(") expected"))
                     return
                 }
                 p8asm_line.pos++
@@ -868,7 +868,7 @@ p8asm {
                 return
             }
             if p8asm_line.cur() != ')' {
-                error(") expected")
+                error(p8asm_line.keep(") expected"))
                 return
             }
             p8asm_line.pos++
@@ -900,7 +900,7 @@ p8asm {
             return
         }
         if not c02 and p8asm_ops.has(instruction, p8asm_ops.REL, true) and not p8asm_ops.has(instruction, p8asm_ops.REL, false) {
-            error("that is the 65C02's (.cpu \"65c02\")")
+            error(p8asm_line.keep("that is the 65C02's (.cpu \"65c02\")"))
             return
         }
         if p8asm_ops.has(instruction, p8asm_ops.REL, c02) {
@@ -934,7 +934,7 @@ p8asm {
             } else {
                 emit(p8asm_ops.found_opcode)
                 if far and p8asm_expr.final
-                    error("the branch is too far")
+                    error(p8asm_line.keep("the branch is too far"))
                 emit(lsb(distance))
             }
             ; (how far it is can only be said when the label is known)
@@ -1026,9 +1026,9 @@ p8asm {
         else if p8asm_line.name_is("endstruct") or p8asm_line.name_is("ends")
             struct_end()
         else if p8asm_line.name_is("macro")
-            error("a .macro needs a name in front")
+            error(p8asm_line.keep("a .macro needs a name in front"))
         else if p8asm_line.name_is("endm") or p8asm_line.name_is("endmacro")
-            error("an .endm without a .macro")
+            error(p8asm_line.keep("an .endm without a .macro"))
         else if macro_call() {
             ; .name: a macro
         } else
@@ -1063,7 +1063,7 @@ p8asm {
         repeat {
             ubyte c = p8asm_line.cur()
             if c == 0 {
-                error("a text has no end")
+                error(p8asm_line.keep("a text has no end"))
                 return
             }
             p8asm_line.pos++
@@ -1096,7 +1096,7 @@ p8asm {
                 if not expr()
                     return
                 if p8asm_expr.final and p8asm_expr.known and (p8asm_expr.value < lowest or p8asm_expr.value > highest)
-                    error("a value does not fit")
+                    error(p8asm_line.keep("a value does not fit"))
                 emit_value(p8asm_expr.value, width)
             }
             p8asm_line.skip()
@@ -1116,7 +1116,7 @@ p8asm {
         dry = false
         p8asm_line.pos = keep
         if dry_count > 255
-            error("a .ptext is longer than 255 bytes")
+            error(p8asm_line.keep("a .ptext is longer than 255 bytes"))
         emit(lsb(dry_count))
         data_list(1, 0, 255, true)
     }
@@ -1127,7 +1127,7 @@ p8asm {
             return
         long count = p8asm_expr.value
         if count < 0 or count > 65536 {
-            error("the count of .fill is 0 to 65536")
+            error(p8asm_line.keep("the count of .fill is 0 to 65536"))
             return
         }
         p8asm_line.skip()
@@ -1151,7 +1151,7 @@ p8asm {
             return
         long step = p8asm_expr.value
         if step < 1 or step > 65536 {
-            error("the step of .align is 1 to 65536")
+            error(p8asm_line.keep("the step of .align is 1 to 65536"))
             return
         }
         bool filled = false
@@ -1178,14 +1178,14 @@ p8asm {
         p8asm_line.skip()
         ubyte quote = p8asm_line.cur()
         if quote != '"' and quote != '\'' {
-            error("a file's name in quotes expected")
+            error(p8asm_line.keep("a file's name in quotes expected"))
             return false
         }
         p8asm_line.pos++
         ubyte n = 0
         while p8asm_line.cur() != quote {
             if p8asm_line.cur() == 0 or n == len(filename) - 1 {
-                error("a file's name has no end, or is too long")
+                error(p8asm_line.keep("a file's name has no end, or is too long"))
                 return false
             }
             filename[n] = p8asm_line.cur()
@@ -1202,7 +1202,7 @@ p8asm {
             return
         end_of_line()
         if not p8asm_io.include(filename)
-            error_with("cannot read", filename)
+            error_with(p8asm_line.keep("cannot read"), filename)
     }
 
     ; .binary "file" [, offset [, length]]
@@ -1227,7 +1227,7 @@ p8asm {
         }
         end_of_line()
         if not p8asm_io.binary_open(filename) {
-            error_with("cannot read", filename)
+            error_with(p8asm_line.keep("cannot read"), filename)
             return
         }
         while offset > 0 and p8asm_io.binary_read()
@@ -1254,7 +1254,7 @@ p8asm {
         else if p8asm_line.name_is("default")
             c02 = start_65c02
         else
-            error_with("no such processor here:", filename)
+            error_with(p8asm_line.keep("no such processor here:"), filename)
         end_of_line()
     }
 
@@ -1267,7 +1267,7 @@ p8asm {
         else if p8asm_line.name_is("screen")
             p8asm_expr.screen = true
         else
-            error_with("no such encoding here:", filename)
+            error_with(p8asm_line.keep("no such encoding here:"), filename)
         end_of_line()
     }
 
@@ -1286,7 +1286,7 @@ p8asm {
     ; 3 when it is
     sub if_begin(ubyte kind) {
         if nifs == MAX_IFS {
-            error("too many .if inside each other")
+            error(p8asm_line.keep("too many .if inside each other"))
             return
         }
         bool yes = false
@@ -1321,12 +1321,12 @@ p8asm {
     ; .else and .elsif, in lines that are assembled or skipped
     sub if_else(bool condition) {
         if nifs == 0 {
-            error("no .if is open")
+            error(p8asm_line.keep("no .if is open"))
             return
         }
         ubyte state = ifs[nifs - 1]
         if (state & IF_ELSE) != 0 {
-            error("an .if has one .else, and it is the last")
+            error(p8asm_line.keep("an .if has one .else, and it is the last"))
             return
         }
         if not condition
@@ -1342,7 +1342,7 @@ p8asm {
 
     sub if_end() {
         if nifs == 0
-            error("no .if is open")
+            error(p8asm_line.keep("no .if is open"))
         else
             nifs--
     }
@@ -1390,7 +1390,7 @@ p8asm {
     ; reached from outside: label.name.
     sub block_begin(ubyte kind) {
         if p8asm_expr.nblocks + (if path_used path_len else 0) >= p8asm_expr.MAX_BLOCKS {
-            error("too many blocks inside each other")
+            error(p8asm_line.keep("too many blocks inside each other"))
             return
         }
         if path_used {
@@ -1427,7 +1427,7 @@ p8asm {
     ; name.field.  (Records made from it, .dstruct, are not there.)
     sub struct_begin() {
         if p8asm_expr.in_struct {
-            error("a .struct inside a .struct")
+            error(p8asm_line.keep("a .struct inside a .struct"))
             return
         }
         block_begin(STRUCT)
@@ -1438,7 +1438,7 @@ p8asm {
 
     sub struct_end() {
         if not p8asm_expr.in_struct {
-            error("an .endstruct without its .struct")
+            error(p8asm_line.keep("an .endstruct without its .struct"))
             return
         }
         p8asm_expr.in_struct = false
@@ -1449,13 +1449,13 @@ p8asm {
     sub block_end(ubyte kind) {
         if p8asm_expr.nblocks == 0 or block_kind[p8asm_expr.nblocks - 1] != kind {
             if kind == BLOCK
-                error("a .bend without its .block")
+                error(p8asm_line.keep("a .bend without its .block"))
             else if kind == STRUCT
-                error("an .endstruct without its .struct")
+                error(p8asm_line.keep("an .endstruct without its .struct"))
             else if kind == PROC
-                error("a .pend without its .proc")
+                error(p8asm_line.keep("a .pend without its .proc"))
             else
-                error("a macro ends inside a block that it opened")
+                error(p8asm_line.keep("a macro ends inside a block that it opened"))
             return
         }
         p8asm_expr.nblocks--
@@ -1548,7 +1548,7 @@ p8asm {
         if p8asm_expr.first_pass
             macro_missing = true
         else
-            error_with("there is no macro or directive", p8asm_line.name)
+            error_with(p8asm_line.keep("there is no macro or directive"), p8asm_line.name)
     }
 
     ; name .macro [parameters]: the lines up to .endm are kept under the name
@@ -1562,7 +1562,7 @@ p8asm {
             return
         if p8asm_sym.pass_of(e) == pass {
             p8asm_sym.get_name(e)
-            error_with("defined twice:", p8asm_line.name)
+            error_with(p8asm_line.keep("defined twice:"), p8asm_line.name)
             return
         }
         p8asm_sym.set_pass(e, pass)
@@ -1580,7 +1580,7 @@ p8asm {
 
     sub keep(ubyte from, ubyte n) {
         if keeping and not p8asm_sym.keep_line(from, n) {
-            error("no memory left for a macro's lines")
+            error(p8asm_line.keep("no memory left for a macro's lines"))
             keeping = false
         }
     }
@@ -1613,7 +1613,7 @@ p8asm {
         if e == 0 or (p8asm_sym.flags(e) & p8asm_sym.MACRO) == 0
             return false
         if nframes == MAX_FRAMES {
-            error("too many macros inside each other")
+            error(p8asm_line.keep("too many macros inside each other"))
             return true
         }
         uword place = lsw(p8asm_sym.value(e))
@@ -1647,7 +1647,7 @@ p8asm {
                 p8asm_line.skip()
             }
             if room == 0 {
-                error("a macro's arguments are too long")
+                error(p8asm_line.keep("a macro's arguments are too long"))
                 return true
             }
             frame_args[at] = c
@@ -1767,14 +1767,14 @@ p8asm {
         }
         p8asm_line.text[out] = 0
         if long_line
-            error("a macro's line gets too long")
+            error(p8asm_line.keep("a macro's line gets too long"))
         return true
     }
 
     ; ---- format("text %d", value) in a list of texts ----
 
-    str format_word = "format"
     sub format_here() -> bool {
+        str format_word = "format"
         ubyte i
         for i in 0 to 5 {
             if p8asm_line.lower(p8asm_line.text[p8asm_line.pos + i]) != format_word[i]
@@ -1790,7 +1790,7 @@ p8asm {
         p8asm_line.skip()
         ubyte quote = p8asm_line.cur()
         if quote != '"' and quote != '\'' {
-            error("format() starts with a text")
+            error(p8asm_line.keep("format() starts with a text"))
             return
         }
         ubyte at = p8asm_line.pos + 1
@@ -1798,7 +1798,7 @@ p8asm {
         ubyte args = at
         while p8asm_line.text[args] != quote {
             if p8asm_line.text[args] == 0 {
-                error("a text has no end")
+                error(p8asm_line.keep("a text has no end"))
                 return
             }
             args++
@@ -1814,7 +1814,7 @@ p8asm {
                 p8asm_line.pos = args
                 p8asm_line.skip()
                 if p8asm_line.cur() != ',' {
-                    error("format() has fewer values than %d")
+                    error(p8asm_line.keep("format() has fewer values than %d"))
                     return
                 }
                 p8asm_line.pos++
@@ -1830,7 +1830,7 @@ p8asm {
         p8asm_line.pos = args
         p8asm_line.skip()
         if p8asm_line.cur() != ')' {
-            error(") expected behind format()'s values")
+            error(p8asm_line.keep(") expected behind format()'s values"))
             return
         }
         p8asm_line.pos++
@@ -1882,7 +1882,7 @@ p8asm {
             }
         }
         filename[n] = 0
-        error_with("the source says:", filename)
+        error_with(p8asm_line.keep("the source says:"), filename)
     }
 
     ; ---- sections ----
@@ -1897,7 +1897,7 @@ p8asm {
         p8asm_line.skip()
         p8asm_line.name_here(false)
         if p8asm_line.name_len == 0 or p8asm_line.name_len >= SECTION_NAME {
-            error("a section's name expected (up to 19 characters)")
+            error(p8asm_line.keep("a section's name expected (up to 19 characters)"))
             return 255
         }
         ubyte n = 0
@@ -1912,7 +1912,7 @@ p8asm {
             n++
         }
         if nsections == MAX_SECTIONS {
-            error("too many sections")
+            error(p8asm_line.keep("too many sections"))
             return 255
         }
         for i in 0 to p8asm_line.name_len
@@ -1931,7 +1931,7 @@ p8asm {
         if n == 255
             return
         if nopen == MAX_OPEN {
-            error("too many sections inside each other")
+            error(p8asm_line.keep("too many sections inside each other"))
             return
         }
         open_section[nopen] = n
@@ -1944,7 +1944,7 @@ p8asm {
 
     sub section_end() {
         if nopen == 0 {
-            error("a .send without its .section")
+            error(p8asm_line.keep("a .send without its .section"))
             return
         }
         nopen--
@@ -1959,7 +1959,7 @@ p8asm {
         if n == 255
             return
         if section_placed[n] != -1 {
-            error("a section is placed once")
+            error(p8asm_line.keep("a section is placed once"))
             return
         }
         section_placed[n] = p8asm_expr.pc
@@ -1971,7 +1971,7 @@ p8asm {
     ; next pass goes by
     sub sections_end() {
         if nopen != 0 and errors == 0
-            error("a .section has no .send")
+            error(p8asm_line.keep("a .section has no .send"))
         ubyte n = 0
         while n < nsections {
             if section_placed[n] == -1 and section_fill[n] == 0
@@ -1992,7 +1992,7 @@ p8asm {
         while n < nsections {
             if section_placed[n] == -1 {
                 if section_fill[n] != 0 and errors == 0 and not p8asm_expr.first_pass {
-                    error("a section is used and nowhere placed (.dsection)")
+                    error(p8asm_line.keep("a section is used and nowhere placed (.dsection)"))
                     return
                 }
                 section_placed[n] = 0

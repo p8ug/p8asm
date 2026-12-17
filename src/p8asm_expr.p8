@@ -21,7 +21,7 @@
 %import p8asm_sym
 
 p8asm_expr {
-    %option ignore_unused
+    %option ignore_unused, overlay_data
 
     ; ---- what the assembler says before ----
     long pc                         ; the address where the next byte goes
@@ -54,8 +54,6 @@ p8asm_expr {
     ; ---- the result ----
     long value
     bool known                      ; false: a name in it has no value (yet)
-    bool failed
-    ^^ubyte problem                 ; when failed: what is wrong
     bool inexact                    ; a number in it has a fraction: it is no value here
     bool missing                    ; the last pass: a name in it has no value at all
     bool missing_named              ; ... which is missing_name (else a + or - label)
@@ -96,16 +94,9 @@ p8asm_expr {
     ubyte nvalues
     ubyte nops
 
-    sub fail(str message) {
-        if not failed {
-            failed = true
-            problem = message
-        }
-    }
-
     sub put(long v) {
         if nvalues == MAX_VALUES {
-            fail("expression too long")
+            p8asm_line.fail("expression too long")
             return
         }
         values[nvalues] = v
@@ -114,7 +105,7 @@ p8asm_expr {
 
     sub put_op(ubyte op) {
         if nops == MAX_OPS {
-            fail("expression too long")
+            p8asm_line.fail("expression too long")
             return
         }
         ops[nops] = op
@@ -193,7 +184,7 @@ p8asm_expr {
             OP_DIV, OP_MOD -> {
                 if b == 0 {
                     if known
-                        fail("division by zero")
+                        p8asm_line.fail("division by zero")
                     a = 0
                 } else if op == OP_DIV
                     a /= b
@@ -241,7 +232,7 @@ p8asm_expr {
             p8asm_line.pos++
         }
         if digits == 0
-            fail("a number has no digits")
+            p8asm_line.fail("a number has no digits")
         if base == 10 {
             ; A number with a fraction or an exponent (1.5, 2E10) is read and has no
             ; value here: a name can be given one, and using it is an error.
@@ -279,7 +270,7 @@ p8asm_expr {
         repeat {
             ubyte c = p8asm_line.text[p8asm_line.pos]
             if c == 0 {
-                fail("a text has no end")
+                p8asm_line.fail("a text has no end")
                 return
             }
             p8asm_line.pos++
@@ -294,12 +285,12 @@ p8asm_expr {
                 1 -> v |= mklong2(0, mkword(c, 0))
                 2 -> v |= mklong2(c as uword, 0)
                 3 -> v |= mklong2(mkword(c, 0), 0)
-                else -> fail("a text is too long for a number")
+                else -> p8asm_line.fail("a text is too long for a number")
             }
             n++
         }
         if n == 0
-            fail("an empty text is no number")
+            p8asm_line.fail("an empty text is no number")
         put(v)
     }
 
@@ -390,7 +381,7 @@ p8asm_expr {
     sub symbol(uword e, uword sc, bool is_named, bool plain) {
         if e != 0 and (p8asm_sym.flags(e) & p8asm_sym.KNOWN) != 0 {
             if (p8asm_sym.flags(e) & p8asm_sym.MACRO) != 0
-                fail("a macro is no value")
+                p8asm_line.fail("a macro is no value")
             if shifting and p8asm_sym.pass_of(e) != pass and (p8asm_sym.flags(e) & p8asm_sym.LABEL) != 0
                 put(p8asm_sym.value(e) + shift)
             else
@@ -456,19 +447,19 @@ p8asm_expr {
         p8asm_line.name_long = false
     }
 
-    ; Reads an expression.  False when it is wrong (failed, problem).
+    ; Reads an expression.  False when it is wrong (p8asm_line.failed, p8asm_line.message).
     sub eval() -> bool {
         nvalues = 0
         nops = 0
         known = true
-        failed = false
+        p8asm_line.failed = false
         missing = false
         inexact = false
         bool operand = true         ; a value is expected (else an operator)
         bool more = true
         ubyte c
         ubyte op
-        while more and not failed {
+        while more and not p8asm_line.failed {
             p8asm_line.skip()
             c = p8asm_line.text[p8asm_line.pos]
             if operand {
@@ -535,12 +526,12 @@ p8asm_expr {
                 } else if p8asm_line.is_name_start(c) {
                     p8asm_line.name_here(not case_sensitive)
                     if p8asm_line.name_long
-                        fail("name too long")
+                        p8asm_line.fail("name too long")
                     else
                         named()
                     operand = false
                 } else
-                    fail("a value is expected")
+                    p8asm_line.fail("a value is expected")
             } else {
                 op = 0
                 ubyte behind = p8asm_line.text[p8asm_line.pos + 1]
@@ -618,20 +609,20 @@ p8asm_expr {
                 }
             }
         }
-        if failed
+        if p8asm_line.failed
             return false
         if operand {
-            fail("a value is expected")
+            p8asm_line.fail("a value is expected")
             return false
         }
         while nops != 0 {
             if ops[nops - 1] == OP_PAREN {
-                fail("a ) is missing")
+                p8asm_line.fail("a ) is missing")
                 return false
             }
             apply()
         }
         value = values[0]
-        return not failed
+        return not p8asm_line.failed
     }
 }

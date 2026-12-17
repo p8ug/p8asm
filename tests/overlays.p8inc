@@ -1,0 +1,7 @@
+; tests/x16.sh with OVERLAYS=1 puts these lines in front of cli/asmtest.p8: the module
+; in four overlays, with calls between them where a message is on its way (the
+; expressions are in one, what reads them in another, error() in a third).
+%overlay 1, p8asm_ops, p8asm.statement, p8asm.instruction_named, p8asm.operand, p8asm.byte_or_word, p8asm.one_byte, p8asm.indirect_here, p8asm.index_register, p8asm.no_such_operand, p8asm.emit, p8asm.emit_word, p8asm.emit_value, p8asm.expr, p8asm.expr_now, p8asm.end_of_line, p8asm.rest_of_line, p8asm.define_label, p8asm.anonymous_label, p8asm.set_address, p8asm.assignment
+%overlay 2, p8asm.directive, p8asm.text_here, p8asm.text_item, p8asm.data_list, p8asm.counted_text, p8asm.fill, p8asm.align, p8asm.filename_here, p8asm.include, p8asm.binary, p8asm.cpu, p8asm.encoding, p8asm.text_to_name, p8asm.inner_definition, p8asm.if_begin, p8asm.condition_value, p8asm.if_else, p8asm.if_end, p8asm.label_passed, p8asm.skipped_line, p8asm.format_here, p8asm.format_item, p8asm.decimal, p8asm.conditional_error
+%overlay 3, p8asm.error, p8asm.error_with, p8asm.assemble, p8asm.procs_used, p8asm.block_begin, p8asm.struct_begin, p8asm.struct_end, p8asm.block_end, p8asm.hidden, p8asm.proc_begin, p8asm.proc_end, p8asm.omitted_line, p8asm.no_macro, p8asm.macro_define, p8asm.keep, p8asm.capture_line, p8asm.macro_call, p8asm.end_expansion, p8asm.parameter_named, p8asm.macro_line, p8asm.section_named, p8asm.section_begin, p8asm.section_end, p8asm.section_place, p8asm.sections_end
+%overlay 4, p8asm_expr

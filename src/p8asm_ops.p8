@@ -2,7 +2,7 @@
 ; The instructions of the 6502 and the 65C02: names, addressing modes, opcodes.
 
 p8asm_ops {
-    %option ignore_unused
+    %option ignore_unused, overlay_data
 
     const ubyte IMP = 0
     const ubyte ACC = 1
