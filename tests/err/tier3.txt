@@ -1,0 +1,4 @@
+tier3.asm:3: error: a .send without its .section
+tier3.asm:7: error: a number with a fraction has no value here
+tier3.asm:8: error: a number with a fraction has no value here
+3 error(s)

@@ -1,0 +1,3 @@
+says.asm:3: error: the source says: this is wrong
+says.asm:5: error: the source says: and this
+2 error(s)

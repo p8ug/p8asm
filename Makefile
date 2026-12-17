@@ -4,14 +4,16 @@
 #   make test       every file of tests/ against 64tass and the expected errors
 #   make x16        the module on a Commander X16 in x16emu, against 64tass
 #   make check      does the module build for the 6502 machines?
+#   make p8c        programs that p8c writes (P8SOURCES: Prog8 sources), against 64tass
 
 P8C ?= p8c
-SRCDIRS = src:io
-SOURCES = $(wildcard src/*.p8 io/*.p8) cli/p8asmcli.p8
+SRCDIRS = src:io:out/stream
+HOSTDIRS = src:io:out/memory
+SOURCES = $(wildcard src/*.p8 io/*.p8 out/*/*.p8) cli/p8asmcli.p8
 
 build/p8asm: $(SOURCES)
 	@mkdir -p build
-	$(P8C) -target llvm64 -srcdirs $(SRCDIRS) -o $@ cli/p8asmcli.p8
+	$(P8C) -target llvm64 -srcdirs $(HOSTDIRS) -o $@ cli/p8asmcli.p8
 
 src/p8asm_ops.p8: tools/gen_ops.py
 	python3 tools/gen_ops.py > $@
@@ -30,7 +32,11 @@ check:
 			|| { echo "$$t: does not build"; grep -v warning build/check.log | head -3; exit 1; }; \
 	done
 
+p8c: build/p8asm
+	@tests/p8c.sh c64 $(P8SOURCES)
+	@tests/p8c.sh cx16 $(P8SOURCES)
+
 clean:
 	rm -rf build
 
-.PHONY: test x16 check clean
+.PHONY: test x16 check p8c clean

@@ -1,7 +1,7 @@
-; p8asm: where the source comes from, where the program goes, what is done with an
-; error.  This one reads and writes files with the library's diskio module and prints
-; errors; a program with other ideas (source in memory, a list of errors on the
-; screen) has a module of this name of its own, with these routines.
+; p8asm: where the source comes from and what is done with an error.  This one reads
+; files with the library's diskio module and prints errors; a program with other
+; ideas (source in memory, a list of errors on the screen) has a module of this name
+; of its own, with these routines.  (Where the program goes is p8asm_out's.)
 ;
 ; diskio reads one file at a time.  So an included file closes the one that includes
 ; it, which is opened again afterwards and read up to the line where it was.
@@ -12,10 +12,6 @@
 
 p8asm_io {
     %option ignore_unused
-
-    ; ---- set by the program ----
-    ^^ubyte output_name             ; the program's file: a name that stays where it is
-    bool load_address = true        ; it starts with its address in two bytes (a .prg)
 
     ; ---- the source ----
     const ubyte DEPTH = 4           ; files inside each other
@@ -161,40 +157,6 @@ p8asm_io {
     sub binary_close() {
         diskio.f_close()
         resume()
-    }
-
-    ; ---- the program ----
-    ubyte[128] out_buffer
-    ubyte out_have
-    bool out_ok
-
-    ; The program's bytes follow, from this address on, one behind the other.
-    sub out_begin(uword address) -> bool {
-        out_have = 0
-        out_ok = diskio.f_open_w(output_name)
-        if out_ok and load_address {
-            out_byte(lsb(address))
-            out_byte(msb(address))
-        }
-        return out_ok
-    }
-
-    sub out_byte(ubyte value) {
-        out_buffer[out_have] = value
-        out_have++
-        if out_have == len(out_buffer)
-            out_flush()
-    }
-
-    sub out_flush() {
-        if out_ok and out_have != 0
-            out_ok = diskio.f_write(out_buffer, out_have)
-        out_have = 0
-    }
-
-    sub out_end() {
-        out_flush()
-        diskio.f_close_w()
     }
 
     ; ---- errors ----

@@ -17,7 +17,7 @@ main {
 
     sub start() {
         p8asm_sym.init(memory("symbols", HEAP, 0), HEAP)
-        p8asm_io.output_name = "@:test.prg"
+        p8asm_out.name = "@:test.prg"
 
         clock_start()
         uword lines = 0

@@ -11,8 +11,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 root=$here/..
 work=$(mktemp -d "${TMPDIR:-/tmp}/p8asm_x16.XXXXXX")
 trap 'rm -rf "$work"' EXIT
-[ $# -eq 0 ] && set -- hello allopcodes forward labels data expr modes include gaps cpu cond blocks macro enc procs
-if ! p8c -target cx16 -srcdirs "$root/src:$root/io" -out "$work" "$root/cli/asmtest.p8" > "$work/build.log" 2>&1; then
+[ $# -eq 0 ] && set -- hello allopcodes forward labels data expr modes include gaps cpu cond blocks macro enc procs bss inner basicline longbranch
+if ! p8c -target cx16 -srcdirs "$root/src:$root/io:$root/out/stream" -out "$work" "$root/cli/asmtest.p8" > "$work/build.log" 2>&1; then
     cat "$work/build.log"
     exit 1
 fi
@@ -38,6 +38,13 @@ for name in "$@"; do
     cp "$here/ok/include.bin" "$work/INCLUDE.BIN"
     flags=$(sed -n '1s/^;! *//p' "$here/ok/$name.asm")
     (cd "$here/ok" && 64tass -q -a $flags -o "$work/test.ref" "$name.asm" > "$work/tass.log" 2>&1)
+    # (the options for the driver: letters in a file, in PETSCII's small letters)
+    rm -f "$work/TEST.OPT"
+    opt=
+    case " $flags " in *" --long-branch "*) opt=${opt}L ;; esac
+    case " $flags " in *" -C "*) opt=${opt}C ;; esac
+    case " $flags " in *" -c "*) opt=${opt}2 ;; esac
+    [ -n "$opt" ] && printf '%s' "$opt" > "$work/TEST.OPT"
     (cd "$work" && SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy exec x16emu -prg asmtest.prg -run -warp -echo iso > echo 2>&1 < /dev/null) &
     emulator=$!
     ticks=0

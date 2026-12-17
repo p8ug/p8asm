@@ -30,6 +30,12 @@ p8asm_expr {
     uword plus_seen                 ; how many + labels came before this line
     uword minus_seen                ; ... and - labels
     bool first_pass
+    ubyte pass
+    ; A label below the line has the address of the pass before, while the line itself
+    ; may have moved since: for how far a branch goes, such a label is taken to have
+    ; moved as much as the last label above did.
+    bool shifting                   ; this expression is a branch's
+    long shift                      ; how far the last label moved from the pass before
     bool final                      ; the last pass: a name without a value is an error
     bool case_sensitive
     bool ascii                      ; characters are ASCII and become PETSCII
@@ -37,7 +43,11 @@ p8asm_expr {
     const ubyte MAX_BLOCKS = 8
     uword[MAX_BLOCKS] blocks        ; the blocks around the line, the outermost first
     ubyte nblocks
+    bool in_struct                  ; the line is in a .struct, which is a pattern and no data
     bool unnoticed                  ; what this expression asks for does not count as used
+    const uword WANTED = $fffe      ; the scope of names that the first pass could not place
+    uword reserved                  ; scopes that a name got before its block was seen:
+                                    ; from below WANTED down
     bool unsure                     ; set here: a name was looked for too early to say
                                     ; where it will be found
 
@@ -46,6 +56,7 @@ p8asm_expr {
     bool known                      ; false: a name in it has no value (yet)
     bool failed
     ^^ubyte problem                 ; when failed: what is wrong
+    bool inexact                    ; a number in it has a fraction: it is no value here
     bool missing                    ; the last pass: a name in it has no value at all
     bool missing_named              ; ... which is missing_name (else a + or - label)
     ubyte[p8asm_line.MAX_NAME + 1] missing_name
@@ -231,6 +242,31 @@ p8asm_expr {
         }
         if digits == 0
             fail("a number has no digits")
+        if base == 10 {
+            ; A number with a fraction or an exponent (1.5, 2E10) is read and has no
+            ; value here: a name can be given one, and using it is an error.
+            ubyte c = p8asm_line.text[p8asm_line.pos]
+            bool fraction = c == '.' and p8asm_line.is_digit(p8asm_line.text[p8asm_line.pos + 1])
+            if fraction {
+                p8asm_line.pos++
+                while p8asm_line.is_digit(p8asm_line.text[p8asm_line.pos])
+                    p8asm_line.pos++
+                c = p8asm_line.text[p8asm_line.pos]
+            }
+            if p8asm_line.lower(c) == 'e' {
+                ubyte p = p8asm_line.pos + 1
+                if p8asm_line.text[p] == '+' or p8asm_line.text[p] == '-'
+                    p++
+                if p8asm_line.is_digit(p8asm_line.text[p]) {
+                    while p8asm_line.is_digit(p8asm_line.text[p])
+                        p++
+                    p8asm_line.pos = p
+                    fraction = true
+                }
+            }
+            if fraction
+                inexact = true
+        }
         put(v)
     }
 
@@ -292,13 +328,26 @@ p8asm_expr {
     ; a name at the place was read: its value, also of name.inner.more
     sub named() {
         uword e = lookup()
-        used(e)
         bool plain = nblocks == 0
+        bool dotted = p8asm_line.text[p8asm_line.pos] == '.' and p8asm_line.is_name_start(p8asm_line.text[p8asm_line.pos + 1])
+        if e == 0 and dotted and first_pass and not p8asm_line.is_underscore(p8asm_line.name[0]) {
+            ; outer.inner before outer is seen: outer is noted now (as a name that is
+            ; known everywhere, which is what a block of a program is), so that what is
+            ; asked for here counts as used when the block comes
+            e = p8asm_sym.add(0)
+        }
+        used(e)
         while p8asm_line.text[p8asm_line.pos] == '.' and p8asm_line.is_name_start(p8asm_line.text[p8asm_line.pos + 1]) {
             plain = false
             uword inside = 0
-            if e != 0
+            if e != 0 {
                 inside = p8asm_sym.child(e)
+                if inside == 0 and first_pass {
+                    inside = reserved
+                    reserved--
+                    p8asm_sym.set_child(e, inside)
+                }
+            }
             if inside == 0 and not missing {
                 ; (for the message: the part that has nothing inside)
                 ubyte i
@@ -310,6 +359,8 @@ p8asm_expr {
             e = 0
             if inside != 0 {
                 e = p8asm_sym.find(inside)
+                if e == 0 and first_pass
+                    e = p8asm_sym.add(inside)
                 used(e)
             } else {
                 ; nothing is known about it (yet)
@@ -319,6 +370,11 @@ p8asm_expr {
                 else if final and not missing {
                     missing = true
                     missing_named = true
+                }
+                ; (the rest of the name's parts)
+                while p8asm_line.text[p8asm_line.pos] == '.' and p8asm_line.is_name_start(p8asm_line.text[p8asm_line.pos + 1]) {
+                    p8asm_line.pos++
+                    p8asm_line.name_here(not case_sensitive)
                 }
                 put(0)
                 return
@@ -335,7 +391,10 @@ p8asm_expr {
         if e != 0 and (p8asm_sym.flags(e) & p8asm_sym.KNOWN) != 0 {
             if (p8asm_sym.flags(e) & p8asm_sym.MACRO) != 0
                 fail("a macro is no value")
-            put(p8asm_sym.value(e))
+            if shifting and p8asm_sym.pass_of(e) != pass and (p8asm_sym.flags(e) & p8asm_sym.LABEL) != 0
+                put(p8asm_sym.value(e) + shift)
+            else
+                put(p8asm_sym.value(e))
             return
         }
         known = false
@@ -348,8 +407,12 @@ p8asm_expr {
                     e = p8asm_sym.add(sc)
                 if e != 0
                     p8asm_sym.set_flags(e, p8asm_sym.flags(e) | p8asm_sym.SIZED)
-            } else
+            } else {
                 unsure = true
+                ; (noted by its name alone: a .proc of that name counts as asked for)
+                if e == 0 and is_named and p8asm_sym.find(WANTED) == 0
+                    void p8asm_sym.add(WANTED)
+            }
         } else if final and not missing {
             ; (said by the assembler, which goes on with the line: the instruction keeps
             ;  its size, and so does everything behind it)
@@ -400,6 +463,7 @@ p8asm_expr {
         known = true
         failed = false
         missing = false
+        inexact = false
         bool operand = true         ; a value is expected (else an operator)
         bool more = true
         ubyte c
@@ -443,6 +507,12 @@ p8asm_expr {
                     put_op(OP_NOT)
                 } else if c == '\'' or c == '"' {
                     quoted(c)
+                    operand = false
+                } else if c == $5c and in_struct and p8asm_line.is_name_start(p8asm_line.text[p8asm_line.pos + 1]) {
+                    ; \name in a .struct: the value that an instance would give
+                    p8asm_line.pos++
+                    p8asm_line.name_here(false)
+                    put(0)
                     operand = false
                 } else if c == '+' or c == '-' {
                     ; ++ and -- alone are labels without a name; else a sign

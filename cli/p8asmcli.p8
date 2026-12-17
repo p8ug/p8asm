@@ -23,13 +23,14 @@ main {
         txt.print("  -a            the source is ASCII: text becomes PETSCII (--ascii)\n")
         txt.print("  -C            names in capitals and small letters are different (--case-sensitive)\n")
         txt.print("  -c            the 65C02's instructions (--m65c02)\n")
+        txt.print("  --long-branch a branch that is too far becomes one around a jmp\n")
         txt.print("  -l FILE       write the labels to a file (--labels)\n")
         txt.print("  -q            print nothing but errors (--quiet)\n")
         sys.exit(2)
     }
 
     sub start() {
-        p8asm_io.output_name = "a.out"
+        p8asm_out.name = "a.out"
         uword n = 1
         uword count = sys.argc()
         while n < count {
@@ -42,7 +43,7 @@ main {
             } else if strings.compare(arg, "-o") == 0 {
                 if n == count
                     usage()
-                p8asm_io.output_name = sys.argv(n)
+                p8asm_out.name = sys.argv(n)
                 n++
             } else if strings.compare(arg, "-l") == 0 or strings.compare(arg, "--labels") == 0 {
                 if n == count
@@ -50,13 +51,19 @@ main {
                 labels_name = sys.argv(n)
                 n++
             } else if strings.compare(arg, "-b") == 0 or strings.compare(arg, "--nostart") == 0
-                p8asm_io.load_address = false
+                p8asm_out.load_address = false
             else if strings.compare(arg, "-a") == 0 or strings.compare(arg, "--ascii") == 0
                 p8asm.ascii = true
             else if strings.compare(arg, "-C") == 0 or strings.compare(arg, "--case-sensitive") == 0
                 p8asm.case_sensitive = true
             else if strings.compare(arg, "-c") == 0 or strings.compare(arg, "--m65c02") == 0
                 p8asm.start_65c02 = true
+            else if strings.compare(arg, "--long-branch") == 0
+                p8asm.long_branches = true
+            else if strings.compare(arg, "--cbm-prg") == 0 or strings.compare(arg, "--no-monitor") == 0 or (arg[1] == 'W' and arg[0] == '-') {
+                ; (as 64tass has them: the format is that one, and there is no listing
+                ;  or warning to leave out)
+            }
             else if strings.compare(arg, "-q") == 0 or strings.compare(arg, "--quiet") == 0
                 quiet = true
             else
@@ -67,7 +74,7 @@ main {
 
         p8asm_sym.init(memory("symbols", HEAP, 0), HEAP)
         if not p8asm.assemble(source) {
-            diskio.delete(p8asm_io.output_name)
+            diskio.delete(p8asm_out.name)
             txt.print_uw(p8asm.errors)
             txt.print(" error(s)\n")
             sys.exit(1)

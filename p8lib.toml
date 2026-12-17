@@ -1,20 +1,21 @@
 [package]
 name = "p8asm"
-description = "A 6502 and 65C02 assembler for source in 64tass's syntax, as a module: labels, expressions, data, included files, conditions, blocks and macros."
+description = "A 6502 and 65C02 assembler for source in 64tass's syntax, as a module: labels, expressions, data, included files, conditions, blocks, macros and sections."
 license = "MIT"
 prog8 = "14"
 docs = ["README.md"]
-# p8asm_io is where the source comes from, where the program goes and what is done
-# with an error.  The one here reads and writes files with diskio; a program
-# that keeps its source elsewhere has its own (p8lib srcdirs -own).
-replaceable = ["p8asm_io"]
+# p8asm_io is where the source comes from and what is done with an error,
+# p8asm_out where the program goes.  The ones here read and write files with
+# diskio; a program that keeps its source or its program elsewhere has its
+# own (p8lib srcdirs -own).
+replaceable = ["p8asm_io", "p8asm_out"]
 
 [targets]
-c128 = ["src", "io"]
-c64 = ["src", "io"]
-cx16 = ["src", "io"]
-mega65 = ["src", "io"]
-llvm64 = ["src", "io"]
+c128 = ["src", "io", "out/stream"]
+c64 = ["src", "io", "out/stream"]
+cx16 = ["src", "io", "out/stream"]
+mega65 = ["src", "io", "out/stream"]
+llvm64 = ["src", "io", "out/memory"]
 rp6502 = ["src"]
 
 [dependencies]

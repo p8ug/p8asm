@@ -63,6 +63,13 @@ message .null "hello, world"
   Macros inside macros, four deep.
 - **`.enc "screen"`**: text and characters as the screen's codes; `.enc
   "none"` as they are again.
+- **Sections:** what is between `.section name` and `.send` is placed
+  where `.dsection name` is, which can be below.
+- **What p8c writes** (see "Programs that p8c writes"): `outer.inner =
+  value` and `outer.inner .proc` from outside a block, `.dint`, `.cerror`
+  and `.error`, `format("%d", value)` in a text, `name .struct` ...
+  `.endstruct` as a pattern, names in UTF-8, and with the option long
+  branches.
 - A name can be used above the line that gives it its value.  When such a
   name turns out to fit in a byte, the instruction gets its short form, as
   with 64tass: for that the source is read once or twice more.
@@ -72,37 +79,45 @@ message .null "hello, world"
 
 ## What is different from 64tass
 
-- No lists, functions, strings as values or floating point numbers; no
-  `.section`, `.for`, `.rept`, `.segment`, `.struct`; of the encodings
-  only `none` and `screen`.
-- An `.if` needs names that are defined above it.
+- No lists, functions (but `format` with `%d`) or strings as values; no
+  `.for`, `.rept`, `.segment`, `.dstruct`, `.union`; of the encodings only
+  `none` and `screen`.
+- A number with a fraction (`pi = 3.14159`) can be given to a name and
+  nothing else: the name has no value.
+- A far branch to an `rts` becomes the opposite branch over a `jmp`;
+  64tass puts an `rts` of its own there.  The program does the same and is
+  not the same bytes.
 - A macro that is used above its definition must be written as `#name` or
   `.name` there.
 - A macro's arguments are 59 characters together, its lines are kept in
   the memory for the names.
-- An address cannot go back to before bytes that are already written (`* =`
-  to a lower address in the middle of a program): the program is written
-  as it is made.  Room in between is filled with zeros, as 64tass does.
+- With the output that writes the program as it is made (`out/stream`,
+  for the 6502 machines), an address cannot go back to before bytes that
+  are already written: `* =` to a lower address, or a section with bytes in
+  it that is placed above.  Sections of variables are fine.  The output
+  that keeps the program in memory (`out/memory`, the host's) has no such
+  limit.
 - A count or an address (`.fill`, `.align`, `* =`, the offset of
   `.binary`) needs names that are defined above the line.
 - A name inside a block that is used above the block is read as one more
   pass over the source.
 - A line is at most 255 characters, a name 47.
 - When the first reading finds mistakes, names without a value are only
-  said once those are gone.
+  said once those are gone.  A mistake inside a `.proc` is said in the last
+  pass, since the routine may be one that is left out.
 
 ## The module
 
 With p8lib: add `p8asm` to the
-project's `p8lib.toml`.  Without: give the compiler `-srcdirs` with `src`
-and `io`.
+project's `p8lib.toml`.  Without: give the compiler `-srcdirs` with `src`,
+`io` and `out/stream` (or `out/memory`).
 
 ```
 %import p8asm
 
     const uword HEAP = 8192
     p8asm_sym.init(memory("symbols", HEAP, 0), HEAP)     ; where the names are kept
-    p8asm_io.output_name = "@:game.prg"
+    p8asm_out.name = "@:game.prg"
     if p8asm.assemble("game.asm") {
         ; p8asm.first_address, p8asm.end_address, p8asm.passes
     } else {
@@ -113,15 +128,15 @@ and `io`.
 | | |
 |---|---|
 | `p8asm.assemble(name) -> bool` | assembles a source file; true without errors |
-| `p8asm.case_sensitive`, `p8asm.ascii`, `p8asm.start_65c02` | options, set before: names in two cases; the source is ASCII and text becomes PETSCII (64tass's `-a`); the 65C02 from the start |
+| `p8asm.case_sensitive`, `p8asm.ascii`, `p8asm.start_65c02`, `p8asm.long_branches` | options, set before: names in two cases; the source is ASCII and text becomes PETSCII (64tass's `-a`); the 65C02 from the start; a branch that is too far becomes the opposite one over a `jmp` |
 | `p8asm.errors`, `p8asm.passes`, `p8asm.any_output`, `p8asm.first_address`, `p8asm.end_address` | the result |
 | `p8asm_sym.init(memory, size)` | the memory for the names and the macros' lines: 256 bytes, 13 for a name plus its length, a macro's lines as they are.  It can be anywhere |
 | `p8asm_sym.first()`, `next(e)`, `get_name(e)`, `value(e)`, `flags(e)`, `scope_of(e)` | all names afterwards, for a list of labels |
 
-**Its own source, output and errors.**  The module `p8asm_io` is
-replaceable: a program has a module of that name of its own (`p8lib
-srcdirs -own`, or a directory in front of `io` in `-srcdirs`), with a block
-`p8asm_io` that has these:
+**Its own source, output and errors.**  The modules `p8asm_io` and
+`p8asm_out` are replaceable: a program has a module of that name of its own
+(`p8lib srcdirs -own`, or a directory in front in `-srcdirs`).  The block
+`p8asm_io` has these:
 
 | | |
 |---|---|
@@ -130,17 +145,27 @@ srcdirs -own`, or a directory in front of `io` in `-srcdirs`), with a block
 | `include(name) -> bool` | go on with another file |
 | `close()` | the pass is over |
 | `binary_open(name) -> bool`, `binary_read() -> bool` (the byte in `binary_byte`), `binary_close()` | a file of bytes |
-| `out_begin(address) -> bool`, `out_byte(value)`, `out_end()` | the program, one byte behind the other from that address on |
 | `report(message, detail)` | an error in the line that was read last |
 
-The one in `io/` reads and writes files with the library's `diskio` and
-prints errors as `file:line: error: ...`.  `diskio` reads one file at a
-time, so it closes a file for the one it includes and opens it again
-afterwards.
+and the block `p8asm_out` these:
+
+| | |
+|---|---|
+| `const bool RANDOM` | false: the bytes are wanted in the order of their addresses, without gaps (the assembler fills them and refuses to go back).  true: they come as the source has them |
+| `begin(address) -> bool` | the program's bytes follow; `address` is the first one's.  Called again when the program has to be written once more |
+| `put(address, value)` | a byte |
+| `end() -> bool` | that was all |
+
+The one in `io/` reads files with the library's `diskio` and prints errors
+as `file:line: error: ...`.  `diskio` reads one file at a time, so it
+closes a file for the one it includes and opens it again afterwards.
+`out/stream` writes the program to a file as it is made (`p8asm_out.name`,
+`p8asm_out.load_address`), `out/memory` keeps all 64 KB and writes the file
+at the end.
 
 The module builds with [p8p8](https://github.com/gillham/p8p8) (`p8c`) for
 the Commander X16, the C64, the C128, the MEGA65 and the host.  With the
-small driver `cli/asmtest.p8` it is about 22 KB on those machines.  For
+small driver `cli/asmtest.p8` it is about 28 KB on those machines.  For
 the Picocomputer 6502 it needs an `p8asm_io` of the program's own.
 
 ## The command
@@ -154,11 +179,31 @@ p8asm [options] source.asm
   -a            the source is ASCII: text becomes PETSCII (--ascii)
   -C            names in capitals and small letters are different (--case-sensitive)
   -c            the 65C02's instructions (--m65c02)
+  --long-branch a branch that is too far becomes one around a jmp
   -l FILE       write the labels to a file (--labels)
   -q            print nothing but errors (--quiet)
 ```
 
 The options are 64tass's, so a build line for one works with the other.
+
+## Programs that p8c writes
+
+[p8p8](https://github.com/gillham/p8p8)'s compiler writes its 6502 programs
+as source for 64tass.  p8asm assembles that source to the same bytes: `make
+p8c P8SOURCES="..."` builds Prog8 programs with `p8c` for the C64 and the
+Commander X16 and compares.  On 2026-12-17 that was 97 and 99 programs of
+p8p8's tests, all the same.
+
+```
+p8c -target c64 -asm hello.p8
+p8asm -a -C --long-branch -o hello.prg hello.asm
+```
+
+Such a source is large for what it does (the library comes with it: 3,700
+lines and 1,100 names for a program that prints a line), takes six or
+seven passes (64tass: five) and more memory for names than a C64 has to
+spare, so this is for the host, or for a machine with extended memory once
+the names can live there.
 
 ## Tests
 
@@ -166,7 +211,8 @@ The options are 64tass's, so a build line for one works with the other.
 and compares the programs, and checks what p8asm says about the ones in
 `tests/err`.  `make x16` builds the module for the Commander X16 and does
 the same in x16emu, with the sources as PETSCII.  `make check` builds it
-for each 6502 machine.  `tests/time64.sh` times it on a C64 in VICE.
+for each 6502 machine.  `tests/time64.sh` times it on a C64 in VICE, `tests/p8c.sh` compares
+programs that p8c writes.
 
 ## Speed
 
@@ -189,10 +235,9 @@ Measured on 2026-12-17; the programs were 64tass's in all four runs.
 
 ## What comes next
 
-1. What a program that p8c wrote needs: `.section`, `.dint`, `.cerror`.
-2. Where it is slow on the machine: the instruction's name and a name's
+1. Where it is slow on the machine: the instruction's name and a name's
    entry are looked up in Prog8 now.
-3. Names in extended memory, for sources that are larger than the
+2. Names in extended memory, for sources that are larger than the
    machine's own memory has room for.
 
 ## Thanks

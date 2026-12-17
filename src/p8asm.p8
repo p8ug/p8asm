@@ -3,8 +3,8 @@
 ;       p8asm_sym.init(memory("symbols", 8192, 0), 8192)
 ;       if p8asm.assemble("game.asm") ...
 ;
-; Where the source comes from, where the program goes and what is done with an error
-; is the module p8asm_io's (block p8asm_io), which a program can replace by its own.
+; Where the source comes from and what is done with an error is the module p8asm_io's,
+; where the program goes p8asm_out's: a program can have its own of both.
 ;
 ; The source is read several times: once for the addresses of the labels, again when
 ; an instruction's size was decided before a name had its value and that name turned
@@ -15,6 +15,7 @@
 %import p8asm_expr
 %import p8asm_ops
 %import p8asm_io
+%import p8asm_out
 
 p8asm {
     %option ignore_unused
@@ -23,6 +24,7 @@ p8asm {
     bool case_sensitive = false     ; names in capitals and in small letters are different
     bool ascii = false              ; the source is ASCII: characters become PETSCII (64tass -a)
     bool start_65c02 = false        ; the 65C02's instructions without a .cpu line
+    bool long_branches = false      ; a branch that is too far becomes one around a jmp
 
     ; ---- the result ----
     uword errors
@@ -31,7 +33,8 @@ p8asm {
     uword first_address
     long end_address                ; ... to before this one
 
-    const ubyte MAX_PASSES = 8
+    const ubyte MAX_PASSES = 14
+    const uword WANTED = $fffe      ; the scope of names that the first pass could not place
     const ubyte MAX_ERRORS = 20     ; then the pass is given up
 
     ubyte pass
@@ -42,6 +45,11 @@ p8asm {
     bool dry                        ; data is counted, not written
     uword dry_count
     bool gave_up
+    bool fractions_ok               ; the expression is a name's value: 1.5 is let through
+    long struct_return              ; in a .struct: the address to go on with behind it
+    bool flipped                    ; a .proc is left out, or comes back, from the next pass on
+    bool quiet                      ; errors are counted (unsaid_errors), not said
+    uword unsaid_errors
     bool stop                       ; .end: the rest is not read
     bool back_said
     ubyte[64] filename
@@ -60,10 +68,33 @@ p8asm {
     const ubyte BLOCK = 1
     const ubyte PROC = 2
     const ubyte EXPANSION = 3
+    const ubyte STRUCT = 5
+    const ubyte OUTER = 4           ; (a block that a name with dots put the next one in)
     ubyte[p8asm_expr.MAX_BLOCKS] block_kind
     uword[p8asm_expr.MAX_BLOCKS] block_local    ; the scope of local names before it
 
     ; macros
+    ; sections: what is between .section and .send is placed where .dsection says
+    const ubyte MAX_SECTIONS = 7
+    const ubyte SECTION_NAME = 20
+    ubyte[MAX_SECTIONS * SECTION_NAME] section_names
+    long[MAX_SECTIONS] section_start    ; where it was placed in the pass before
+    long[MAX_SECTIONS] section_size     ; ... and how long it was
+    long[MAX_SECTIONS] section_placed   ; where this pass placed it (-1: not yet)
+    long[MAX_SECTIONS] section_fill     ; how much of it this pass has had
+    ubyte nsections
+    const ubyte MAX_OPEN = 4
+    ubyte[MAX_OPEN] open_section        ; the .section lines that are open
+    long[MAX_OPEN] open_return          ; the address to go on with at the .send
+    long[MAX_OPEN] open_from            ; the address where the piece started
+    ubyte nopen
+
+    ; the last jmp instructions that long branches made, for the next one to the same place
+    const ubyte JUMPS = 16
+    uword[JUMPS] jump_to
+    uword[JUMPS] jump_at            ; 0: none
+    ubyte jump_next
+
     ubyte omitting                  ; inside a .proc that is left out: how many deep
     uword omit_scopes               ; ... and the numbers to go on with behind it
     uword omit_plus
@@ -81,34 +112,54 @@ p8asm {
     ubyte nframes
 
     ; Assembles a source file.  True when there was no error.
+    ;
+    ; The first pass finds the names.  A pass that leaves something open that changes
+    ; what is assembled (a size decided too early, a .proc that turns out unused) is
+    ; followed by another of its kind.  Then the program is written; when values still
+    ; moved while it was, it is written again.  Such a pass keeps its errors to itself,
+    ; since they may be gone with the next: when it is the last and has some, one more
+    ; pass says them.
     sub assemble(str name) -> bool {
         errors = 0
         gave_up = false
         pass = 1
+        p8asm_expr.reserved = WANTED - 1
+        nsections = 0
         resize = false
+        flipped = false
+        quiet = false
         p8asm_expr.final = false
         p8asm_expr.case_sensitive = case_sensitive
         p8asm_expr.ascii = ascii
         run_pass(name)
-        if errors == 0 and (resize or p8asm_expr.unsure or macro_missing or changed) {
-            repeat {
-                pass++
-                changed = false
-                run_pass(name)
-                if errors != 0 or not changed
-                    break
-                if pass == MAX_PASSES {
-                    error("the sizes of the instructions do not settle")
-                    break
-                }
+        bool loud = false
+        while errors == 0 {
+            if pass == MAX_PASSES {
+                error("the sizes of the instructions do not settle")
+                break
             }
-        }
-        if errors == 0 {
+            bool open_ends = resize or p8asm_expr.unsure or macro_missing or flipped
+            resize = false
             pass++
+            if open_ends {
+                run_pass(name)
+                continue
+            }
             p8asm_expr.final = true
+            quiet = not loud
+            unsaid_errors = 0
             run_pass(name)
-            if any_output
-                p8asm_io.out_end()
+            quiet = false
+            p8asm_expr.final = false
+            if any_output and not p8asm_out.end()
+                error("cannot write the program")
+            if loud
+                break
+            if changed or flipped
+                continue
+            if unsaid_errors == 0
+                break
+            loud = true
         }
         passes = pass
         return errors == 0
@@ -120,6 +171,9 @@ p8asm {
         p8asm_expr.plus_seen = 0
         p8asm_expr.minus_seen = 0
         p8asm_expr.first_pass = pass == 1
+        p8asm_expr.pass = pass
+        p8asm_expr.shift = 0
+        p8asm_expr.shifting = false
         scope_count = 0
         c02 = start_65c02
         any_output = false
@@ -128,6 +182,19 @@ p8asm {
         changed = false
         p8asm_expr.unnoticed = false
         nifs = 0
+        fractions_ok = false
+        p8asm_expr.in_struct = false
+        jump_next = 0
+        ubyte j
+        for j in 0 to JUMPS - 1
+            jump_at[j] = 0
+        path_used = false
+        nopen = 0
+        ubyte k
+        for k in 0 to MAX_SECTIONS - 1 {
+            section_placed[k] = -1
+            section_fill[k] = 0
+        }
         omitting = 0
         macro_missing = false
         skipped_ifs = 0
@@ -135,8 +202,8 @@ p8asm {
         nframes = 0
         p8asm_expr.nblocks = 0
         p8asm_expr.screen = false
-        if pass == 1
-            p8asm_expr.unsure = false
+        p8asm_expr.unsure = false
+        flipped = false
         if not p8asm_io.open(name) {
             error_with("cannot read", name)
             return
@@ -144,14 +211,16 @@ p8asm {
         stop = false
         while not stop and next_line() {
             statement()
-            if errors >= MAX_ERRORS {
-                if not gave_up
+            if errors >= MAX_ERRORS or unsaid_errors >= MAX_ERRORS {
+                if not gave_up and not quiet
                     p8asm_io.report("too many errors", "")
-                gave_up = true
+                gave_up = not quiet
                 break
             }
         }
         procs_used()
+        sections_end()
+
         if errors == 0 {
             if capturing
                 error("a .macro has no .endm")
@@ -169,6 +238,12 @@ p8asm {
         uword e = p8asm_sym.first()
         while e != 0 {
             ubyte f = p8asm_sym.flags(e)
+            if pass == 1 and (f & (p8asm_sym.PROC | p8asm_sym.USED)) == p8asm_sym.PROC {
+                ; (a line above the routine asked for a name like its: that may be it)
+                p8asm_sym.get_name(e)
+                if p8asm_sym.find(WANTED) != 0
+                    f |= p8asm_sym.USED
+            }
             ubyte now = f & ~(p8asm_sym.USED | p8asm_sym.WAS_USED)
             if (f & p8asm_sym.USED) != 0
                 now |= p8asm_sym.WAS_USED
@@ -177,7 +252,7 @@ p8asm {
                 if (f & p8asm_sym.USED) == 0
                     now |= p8asm_sym.OMIT
                 if (now & p8asm_sym.OMIT) != (f & p8asm_sym.OMIT)
-                    changed = true
+                    flipped = true
             }
             p8asm_sym.set_flags(e, now)
             e = p8asm_sym.next(e)
@@ -196,16 +271,39 @@ p8asm {
 
     ; ---- errors ----
 
+    ; A mistake inside a .proc is said in the last pass only: before that the routine
+    ; may be one that nothing asks for (the library's for another processor), which a
+    ; later pass leaves out.
+    sub in_proc_unsaid() -> bool {
+        if p8asm_expr.final
+            return false
+        ubyte i = p8asm_expr.nblocks
+        while i != 0 {
+            i--
+            if block_kind[i] == PROC
+                return true
+        }
+        return false
+    }
+
     sub error(str message) {
-        if dry
+        if dry or in_proc_unsaid()
             return
+        if quiet {
+            unsaid_errors++
+            return
+        }
         errors++
         p8asm_io.report(message, "")
     }
 
     sub error_with(str message, str detail) {
-        if dry
+        if dry or in_proc_unsaid()
             return
+        if quiet {
+            unsaid_errors++
+            return
+        }
         errors++
         p8asm_io.report(message, detail)
     }
@@ -213,6 +311,14 @@ p8asm {
     ; an expression at the place; false, with the error said, when it is wrong
     sub expr() -> bool {
         if p8asm_expr.eval() {
+            if p8asm_expr.inexact {
+                ; (name = 1.5 is taken, as a name without a value)
+                if not fractions_ok
+                    error("a number with a fraction has no value here")
+                p8asm_expr.known = false
+                p8asm_expr.missing = false
+                return true
+            }
             if p8asm_expr.missing {
                 if p8asm_expr.missing_named
                     error_with("not defined:", p8asm_expr.missing_name)
@@ -249,8 +355,8 @@ p8asm {
             dry_count++
             return
         }
-        if p8asm_expr.final {
-            if p8asm_expr.pc > $ffff {
+        if p8asm_expr.final and not p8asm_expr.in_struct {
+            if p8asm_expr.pc > $ffff or p8asm_expr.pc < 0 {
                 if not back_said
                     error("the program goes beyond $ffff")
                 back_said = true
@@ -259,22 +365,28 @@ p8asm {
                     any_output = true
                     first_address = lsw(p8asm_expr.pc)
                     end_address = p8asm_expr.pc
-                    if not p8asm_io.out_begin(first_address) {
+                    if not p8asm_out.begin(first_address) {
                         error("cannot write the program")
                         back_said = true
                     }
                 }
-                if p8asm_expr.pc < end_address {
+                if p8asm_out.RANDOM {
+                    p8asm_out.put(lsw(p8asm_expr.pc), value)
+                    if p8asm_expr.pc < (first_address as long)
+                        first_address = lsw(p8asm_expr.pc)
+                    if p8asm_expr.pc >= end_address
+                        end_address = p8asm_expr.pc + 1
+                } else if p8asm_expr.pc < end_address {
                     if not back_said
                         error("the address goes back to before bytes that are written")
                     back_said = true
                 } else {
                     ; (a gap in the middle is filled with zeros, as 64tass does)
                     while end_address < p8asm_expr.pc {
-                        p8asm_io.out_byte(0)
+                        p8asm_out.put(lsw(end_address), 0)
                         end_address++
                     }
-                    p8asm_io.out_byte(value)
+                    p8asm_out.put(lsw(end_address), value)
                     end_address++
                 }
             }
@@ -309,9 +421,11 @@ p8asm {
         uword sc = 0
         if p8asm_expr.nblocks != 0
             sc = p8asm_expr.blocks[p8asm_expr.nblocks - 1]
-        if p8asm_line.is_underscore(p8asm_line.name[0])
+        if path_used
+            sc = path[path_len - 1]
+        else if p8asm_line.is_underscore(p8asm_line.name[0])
             sc = p8asm_expr.scope
-        else if label {
+        if label and (path_used or not p8asm_line.is_underscore(p8asm_line.name[0])) {
             ; a label is where local names belong to from here on
             scope_count++
             p8asm_expr.scope = scope_count
@@ -339,10 +453,12 @@ p8asm {
         if pass == 1 {
             if (f & p8asm_sym.SIZED) != 0 and (not known or (value >= 0 and value < 256))
                 resize = true
+        } else if label and nopen == 0 and (f & p8asm_sym.KNOWN) != 0
+            p8asm_expr.shift = value - p8asm_sym.value(e)
+        if pass == 1 {
+            ; (nothing to compare with)
         } else if ((f & p8asm_sym.KNOWN) != 0) != known or p8asm_sym.value(e) != value {
             changed = true
-            if p8asm_expr.final
-                error("a name has another value than in the pass before")
         }
         f &= p8asm_sym.SIZED | p8asm_sym.PROC | p8asm_sym.USED | p8asm_sym.OMIT | p8asm_sym.WAS_USED
         if known
@@ -352,6 +468,11 @@ p8asm {
         p8asm_sym.set_value(e, value)
         p8asm_sym.set_flags(e, f)
         p8asm_sym.set_pass(e, pass)
+        ; (a label in a section moves with the section: see sections_end)
+        if label and nopen != 0
+            p8asm_sym.set_section(e, open_section[nopen - 1] + 1)
+        else
+            p8asm_sym.set_section(e, 0)
     }
 
     sub define_label() {
@@ -365,12 +486,73 @@ p8asm {
         ; (what a name asks for counts when the name itself is asked for; the first
         ;  pass cannot know and counts it: so does 64tass)
         p8asm_expr.unnoticed = e != 0 and pass != 1 and (p8asm_sym.flags(e) & p8asm_sym.WAS_USED) == 0
+        fractions_ok = true
         bool good = expr()
+        fractions_ok = false
         p8asm_expr.unnoticed = false
         if not good
             return
         define_end(e, p8asm_expr.value, p8asm_expr.known, false)
         end_of_line()
+    }
+
+    ; outer.inner at the start of a line: a name inside a block, defined from outside
+    ; (also above the block itself, which gets the scope then that the name was given).
+    ; It is a value (= ...) or a label, which can be a block's again: the lines of that
+    ; one see the names of the blocks it is in.
+    const ubyte MAX_PATH = 4
+    uword[MAX_PATH] path                ; the scopes of the names in front of the last
+    ubyte path_len
+    bool path_used                      ; ... are what the line's definition is in
+
+    sub inner_definition() {
+        uword e = p8asm_expr.lookup()
+        if e == 0 {
+            uword sc = 0
+            if p8asm_expr.nblocks != 0
+                sc = p8asm_expr.blocks[p8asm_expr.nblocks - 1]
+            e = p8asm_sym.add(sc)
+        }
+        path_len = 0
+        uword inside = 0
+        while p8asm_line.cur() == '.' and p8asm_line.is_name_start(p8asm_line.text[p8asm_line.pos + 1]) {
+            if e == 0 or path_len == MAX_PATH {
+                error("no memory left for names, or too many dots")
+                return
+            }
+            inside = p8asm_sym.child(e)
+            if inside == 0 {
+                inside = p8asm_expr.reserved
+                p8asm_expr.reserved--
+                p8asm_sym.set_child(e, inside)
+            }
+            path[path_len] = inside
+            path_len++
+            p8asm_line.pos++
+            p8asm_line.name_here(not case_sensitive)
+            ; (the last name is looked up by what follows)
+            if p8asm_line.cur() == '.' and p8asm_line.is_name_start(p8asm_line.text[p8asm_line.pos + 1]) {
+                e = p8asm_sym.find(inside)
+                if e == 0
+                    e = p8asm_sym.add(inside)
+            }
+        }
+        path_used = true
+        if p8asm_line.cur() == ':' {
+            p8asm_line.pos++
+            define_label()
+            rest_of_line()
+        } else {
+            p8asm_line.skip()
+            if p8asm_line.cur() == '=' {
+                p8asm_line.pos++
+                assignment()
+            } else {
+                define_label()
+                rest_of_line()
+            }
+        }
+        path_used = false
     }
 
     sub anonymous_label(ubyte sign) {
@@ -450,6 +632,10 @@ p8asm {
             p8asm_line.pos++
             define_label()
             rest_of_line()
+            return
+        }
+        if p8asm_line.cur() == '.' and p8asm_line.is_name_start(p8asm_line.text[p8asm_line.pos + 1]) {
+            inner_definition()
             return
         }
         ubyte behind_name = p8asm_line.pos
@@ -699,7 +885,10 @@ p8asm {
                 one_byte(instruction, p8asm_ops.IZP)
             return
         }
-        if not expr()
+        p8asm_expr.shifting = p8asm_ops.has(instruction, p8asm_ops.REL, true)
+        bool good = expr()
+        p8asm_expr.shifting = false
+        if not good
             return
         p8asm_line.skip()
         if index_register('x') {
@@ -715,11 +904,42 @@ p8asm {
             return
         }
         if p8asm_ops.has(instruction, p8asm_ops.REL, c02) {
-            emit(p8asm_ops.found_opcode)
-            long distance = p8asm_expr.value - p8asm_expr.pc - 1
-            if p8asm_expr.final and p8asm_expr.known and (distance < -128 or distance > 127)
-                error("the branch is too far")
-            emit(lsb(distance))
+            long distance = p8asm_expr.value - p8asm_expr.pc - 2
+            bool far = p8asm_expr.known and (distance < -128 or distance > 127)
+            if far and long_branches {
+                ; A jmp that an earlier branch to the same place left close by is used
+                ; again (so does 64tass); else the opposite branch over a jmp (a bra is
+                ; the jmp alone).
+                long hop = 0
+                ubyte k
+                for k in 0 to JUMPS - 1 {
+                    if jump_at[k] != 0 and jump_to[k] == lsw(p8asm_expr.value)
+                        hop = (jump_at[k] as long) - p8asm_expr.pc - 2
+                }
+                if hop < 0 and hop >= -128 and p8asm_ops.found_opcode != $80 {
+                    emit(p8asm_ops.found_opcode)
+                    emit(lsb(hop))
+                } else {
+                    if p8asm_ops.found_opcode != $80 {
+                        emit(p8asm_ops.found_opcode ^ $20)
+                        emit(3)
+                        ; (the jmp of a bra is not one that 64tass uses again)
+                        jump_to[jump_next] = lsw(p8asm_expr.value)
+                        jump_at[jump_next] = lsw(p8asm_expr.pc)
+                        jump_next = (jump_next + 1) & (JUMPS - 1)
+                    }
+                    emit($4c)
+                    emit_word(lsw(p8asm_expr.value))
+                }
+            } else {
+                emit(p8asm_ops.found_opcode)
+                if far and p8asm_expr.final
+                    error("the branch is too far")
+                emit(lsb(distance))
+            }
+            ; (how far it is can only be said when the label is known)
+            if long_branches and not p8asm_expr.known and p8asm_expr.first_pass
+                p8asm_expr.unsure = true
             end_of_line()
             return
         }
@@ -750,6 +970,21 @@ p8asm {
             data_list(2, -32768, 32767, false)
         else if p8asm_line.name_is("long")
             data_list(3, 0, 16777215, false)
+        else if p8asm_line.name_is("dint")
+            data_list(4, -2147483647 - 1, 2147483647, false)
+        else if p8asm_line.name_is("section")
+            section_begin()
+        else if p8asm_line.name_is("send") or p8asm_line.name_is("endsection")
+            section_end()
+        else if p8asm_line.name_is("dsection")
+            section_place()
+        else if p8asm_line.name_is("cerror")
+            conditional_error(true)
+        else if p8asm_line.name_is("error")
+            conditional_error(false)
+        else if p8asm_line.name_is("cwarn") or p8asm_line.name_is("warn") {
+            ; a warning: not said
+        }
         else if p8asm_line.name_is("fill")
             fill()
         else if p8asm_line.name_is("align")
@@ -786,6 +1021,10 @@ p8asm {
             proc_end()
         else if p8asm_line.name_is("enc")
             encoding()
+        else if p8asm_line.name_is("struct")
+            struct_begin()
+        else if p8asm_line.name_is("endstruct") or p8asm_line.name_is("ends")
+            struct_end()
         else if p8asm_line.name_is("macro")
             error("a .macro needs a name in front")
         else if p8asm_line.name_is("endm") or p8asm_line.name_is("endmacro")
@@ -844,6 +1083,8 @@ p8asm {
             ubyte c = p8asm_line.cur()
             if texts and (c == '"' or c == '\'') and text_here()
                 text_item(width)
+            else if texts and format_here()
+                format_item()
             else if c == '?' {
                 ; room without a value
                 p8asm_line.pos++
@@ -1049,7 +1290,7 @@ p8asm {
             return
         }
         bool yes = false
-        if expr_now() {
+        if condition_value() {
             when kind {
                 0 -> yes = p8asm_expr.value == 0
                 1 -> yes = p8asm_expr.value != 0
@@ -1060,6 +1301,21 @@ p8asm {
         }
         ifs[nifs] = if yes IF_ACTIVE | IF_DONE else 0
         nifs++
+    }
+
+    ; The value that an .if asks about.  A name in it can be defined below: the first
+    ; pass takes such a condition as false and another pass follows.
+    sub condition_value() -> bool {
+        if not expr()
+            return false
+        if not p8asm_expr.known {
+            if p8asm_expr.first_pass
+                p8asm_expr.unsure = true
+            else if not p8asm_expr.final
+                changed = true
+            p8asm_expr.value = 0
+        }
+        return true
     }
 
     ; .else and .elsif, in lines that are assembled or skipped
@@ -1079,7 +1335,7 @@ p8asm {
             state &= ~IF_ACTIVE
         else if not condition
             state |= IF_ACTIVE | IF_DONE
-        else if expr_now() and p8asm_expr.value != 0
+        else if condition_value() and p8asm_expr.value != 0
             state |= IF_ACTIVE | IF_DONE
         ifs[nifs - 1] = state
     }
@@ -1091,16 +1347,24 @@ p8asm {
             nifs--
     }
 
+    ; in a line that is not assembled: go past the label in front (outer.inner too)
+    sub label_passed() {
+        if not p8asm_line.is_name_start(p8asm_line.cur())
+            return
+        p8asm_line.name_here(false)
+        while p8asm_line.cur() == '.' and p8asm_line.is_name_start(p8asm_line.text[p8asm_line.pos + 1]) {
+            p8asm_line.pos++
+            p8asm_line.name_here(false)
+        }
+        if p8asm_line.cur() == ':'
+            p8asm_line.pos++
+        p8asm_line.skip()
+    }
+
     ; a line that an .if leaves out: only what ends that is looked for
     sub skipped_line() {
         p8asm_line.skip()
-        if p8asm_line.is_name_start(p8asm_line.cur()) {
-            ; (a label in front)
-            p8asm_line.name_here(false)
-            if p8asm_line.cur() == ':'
-                p8asm_line.pos++
-            p8asm_line.skip()
-        }
+        label_passed()
         if p8asm_line.cur() != '.'
             return
         p8asm_line.pos++
@@ -1125,26 +1389,69 @@ p8asm {
     ; A scope for names opens.  The label on the line, if there is one, is how they are
     ; reached from outside: label.name.
     sub block_begin(ubyte kind) {
-        if p8asm_expr.nblocks == p8asm_expr.MAX_BLOCKS {
+        if p8asm_expr.nblocks + (if path_used path_len else 0) >= p8asm_expr.MAX_BLOCKS {
             error("too many blocks inside each other")
             return
         }
+        if path_used {
+            ; outer.inner .proc: its lines are inside outer too
+            ubyte k
+            for k in 0 to path_len - 1 {
+                block_kind[p8asm_expr.nblocks] = OUTER
+                block_local[p8asm_expr.nblocks] = p8asm_expr.scope
+                p8asm_expr.blocks[p8asm_expr.nblocks] = path[k]
+                p8asm_expr.nblocks++
+            }
+            path_used = false
+        }
         scope_count++
-        if last_label != 0
-            p8asm_sym.set_child(last_label, scope_count)
+        uword id = scope_count
+        if last_label != 0 {
+            ; (a name can have its scope already: name.inner = value above the block)
+            if p8asm_sym.child(last_label) != 0
+                id = p8asm_sym.child(last_label)
+            else
+                p8asm_sym.set_child(last_label, id)
+        }
         block_kind[p8asm_expr.nblocks] = kind
         block_local[p8asm_expr.nblocks] = p8asm_expr.scope
-        p8asm_expr.blocks[p8asm_expr.nblocks] = scope_count
+        p8asm_expr.blocks[p8asm_expr.nblocks] = id
         p8asm_expr.nblocks++
-        p8asm_expr.scope = scope_count
-        if kind != EXPANSION
+        p8asm_expr.scope = id
+        if kind != EXPANSION and kind != STRUCT
             end_of_line()
+    }
+
+    ; name .struct [parameters] ... .endstruct: the pattern of a record.  Its lines make
+    ; no bytes: the labels in them are the places of the fields, counted from 0, as
+    ; name.field.  (Records made from it, .dstruct, are not there.)
+    sub struct_begin() {
+        if p8asm_expr.in_struct {
+            error("a .struct inside a .struct")
+            return
+        }
+        block_begin(STRUCT)
+        struct_return = p8asm_expr.pc
+        p8asm_expr.pc = 0
+        p8asm_expr.in_struct = true
+    }
+
+    sub struct_end() {
+        if not p8asm_expr.in_struct {
+            error("an .endstruct without its .struct")
+            return
+        }
+        p8asm_expr.in_struct = false
+        p8asm_expr.pc = struct_return
+        block_end(STRUCT)
     }
 
     sub block_end(ubyte kind) {
         if p8asm_expr.nblocks == 0 or block_kind[p8asm_expr.nblocks - 1] != kind {
             if kind == BLOCK
                 error("a .bend without its .block")
+            else if kind == STRUCT
+                error("an .endstruct without its .struct")
             else if kind == PROC
                 error("a .pend without its .proc")
             else
@@ -1153,6 +1460,10 @@ p8asm {
         }
         p8asm_expr.nblocks--
         p8asm_expr.scope = block_local[p8asm_expr.nblocks]
+        while p8asm_expr.nblocks != 0 and block_kind[p8asm_expr.nblocks - 1] == OUTER {
+            p8asm_expr.nblocks--
+            p8asm_expr.scope = block_local[p8asm_expr.nblocks]
+        }
         if kind != EXPANSION
             end_of_line()
     }
@@ -1211,12 +1522,7 @@ p8asm {
     ; a line of a .proc that is left out: only its end is looked for
     sub omitted_line() {
         p8asm_line.skip()
-        if p8asm_line.is_name_start(p8asm_line.cur()) {
-            p8asm_line.name_here(false)
-            if p8asm_line.cur() == ':'
-                p8asm_line.pos++
-            p8asm_line.skip()
-        }
+        label_passed()
         if p8asm_line.cur() != '.'
             return
         p8asm_line.pos++
@@ -1463,5 +1769,239 @@ p8asm {
         if long_line
             error("a macro's line gets too long")
         return true
+    }
+
+    ; ---- format("text %d", value) in a list of texts ----
+
+    str format_word = "format"
+    sub format_here() -> bool {
+        ubyte i
+        for i in 0 to 5 {
+            if p8asm_line.lower(p8asm_line.text[p8asm_line.pos + i]) != format_word[i]
+                return false
+        }
+        return p8asm_line.text[p8asm_line.pos + 6] == '('
+    }
+
+    ; The text with each %d replaced by the number that follows it as an argument.
+    ; (Of 64tass's format() this much is there: what a line of BASIC with SYS needs.)
+    sub format_item() {
+        p8asm_line.pos += 7
+        p8asm_line.skip()
+        ubyte quote = p8asm_line.cur()
+        if quote != '"' and quote != '\'' {
+            error("format() starts with a text")
+            return
+        }
+        ubyte at = p8asm_line.pos + 1
+        ; where the arguments start
+        ubyte args = at
+        while p8asm_line.text[args] != quote {
+            if p8asm_line.text[args] == 0 {
+                error("a text has no end")
+                return
+            }
+            args++
+        }
+        args++
+        repeat {
+            ubyte c = p8asm_line.text[at]
+            at++
+            if c == quote
+                break
+            if c == '%' and p8asm_line.lower(p8asm_line.text[at]) == 'd' {
+                at++
+                p8asm_line.pos = args
+                p8asm_line.skip()
+                if p8asm_line.cur() != ',' {
+                    error("format() has fewer values than %d")
+                    return
+                }
+                p8asm_line.pos++
+                if not expr()
+                    return
+                args = p8asm_line.pos
+                if not p8asm_expr.known and p8asm_expr.first_pass
+                    p8asm_expr.unsure = true        ; (how many digits?)
+                decimal(p8asm_expr.value)
+            } else
+                emit(p8asm_expr.converted(c))
+        }
+        p8asm_line.pos = args
+        p8asm_line.skip()
+        if p8asm_line.cur() != ')' {
+            error(") expected behind format()'s values")
+            return
+        }
+        p8asm_line.pos++
+    }
+
+    ubyte[12] digits
+    sub decimal(long value) {
+        if value < 0 {
+            emit(p8asm_expr.converted('-'))
+            value = -value
+        }
+        ubyte n = 0
+        repeat {
+            digits[n] = lsb(value % 10) + '0'
+            n++
+            value /= 10
+            if value == 0
+                break
+        }
+        while n != 0 {
+            n--
+            emit(p8asm_expr.converted(digits[n]))
+        }
+    }
+
+    ; .cerror condition, "message" and .error "message"
+    sub conditional_error(bool condition) {
+        bool said = true
+        if condition {
+            if not expr()
+                return
+            said = p8asm_expr.known and p8asm_expr.value != 0
+            p8asm_line.skip()
+            if p8asm_line.cur() == ','
+                p8asm_line.pos++
+        }
+        if not said or not p8asm_expr.final
+            return
+        ; the message: the first text on the rest of the line
+        p8asm_line.skip()
+        ubyte quote = p8asm_line.cur()
+        ubyte n = 0
+        if quote == '"' or quote == '\'' {
+            p8asm_line.pos++
+            while p8asm_line.cur() != 0 and p8asm_line.cur() != quote and n < len(filename) - 1 {
+                filename[n] = p8asm_line.cur()
+                n++
+                p8asm_line.pos++
+            }
+        }
+        filename[n] = 0
+        error_with("the source says:", filename)
+    }
+
+    ; ---- sections ----
+    ; What is between .section name and .send goes where .dsection name is, which can be
+    ; below.  So such a piece is assembled at the address it had in the pass before
+    ; (the first pass does not know one: there is always another), and the .dsection
+    ; leaves the room that the pieces took then.
+
+    ; the number of the section whose name is at the place (made when it is new);
+    ; 255 when there is no room for another
+    sub section_named() -> ubyte {
+        p8asm_line.skip()
+        p8asm_line.name_here(false)
+        if p8asm_line.name_len == 0 or p8asm_line.name_len >= SECTION_NAME {
+            error("a section's name expected (up to 19 characters)")
+            return 255
+        }
+        ubyte n = 0
+        ubyte i
+        while n < nsections {
+            ubyte at = n * SECTION_NAME
+            i = 0
+            while i <= p8asm_line.name_len and section_names[at + i] == p8asm_line.name[i]
+                i++
+            if i > p8asm_line.name_len
+                return n
+            n++
+        }
+        if nsections == MAX_SECTIONS {
+            error("too many sections")
+            return 255
+        }
+        for i in 0 to p8asm_line.name_len
+            section_names[nsections * SECTION_NAME + i] = p8asm_line.name[i]
+        section_start[nsections] = 0
+        section_size[nsections] = 0
+        section_placed[nsections] = -1
+        section_fill[nsections] = 0
+        nsections++
+        p8asm_expr.unsure = true
+        return nsections - 1
+    }
+
+    sub section_begin() {
+        ubyte n = section_named()
+        if n == 255
+            return
+        if nopen == MAX_OPEN {
+            error("too many sections inside each other")
+            return
+        }
+        open_section[nopen] = n
+        open_return[nopen] = p8asm_expr.pc
+        p8asm_expr.pc = section_start[n] + section_fill[n]
+        open_from[nopen] = p8asm_expr.pc
+        nopen++
+        end_of_line()
+    }
+
+    sub section_end() {
+        if nopen == 0 {
+            error("a .send without its .section")
+            return
+        }
+        nopen--
+        ubyte n = open_section[nopen]
+        section_fill[n] += p8asm_expr.pc - open_from[nopen]
+        p8asm_expr.pc = open_return[nopen]
+    }
+
+    ; .dsection name: here it is
+    sub section_place() {
+        ubyte n = section_named()
+        if n == 255
+            return
+        if section_placed[n] != -1 {
+            error("a section is placed once")
+            return
+        }
+        section_placed[n] = p8asm_expr.pc
+        p8asm_expr.pc += section_size[n]
+        end_of_line()
+    }
+
+    ; after a pass: where the sections were placed and how long they got is what the
+    ; next pass goes by
+    sub sections_end() {
+        if nopen != 0 and errors == 0
+            error("a .section has no .send")
+        ubyte n = 0
+        while n < nsections {
+            if section_placed[n] == -1 and section_fill[n] == 0
+                section_placed[n] = section_start[n]
+            n++
+        }
+        ; The labels in a section got their addresses from where the section was in the
+        ; pass before.  When it is somewhere else now, they are moved along, so that the
+        ; next pass has them right from its first line.
+        uword e = p8asm_sym.first()
+        while e != 0 {
+            n = p8asm_sym.section_of(e)
+            if n != 0 and n <= nsections and section_placed[n - 1] != -1 and section_placed[n - 1] != section_start[n - 1]
+                p8asm_sym.set_value(e, p8asm_sym.value(e) + section_placed[n - 1] - section_start[n - 1])
+            e = p8asm_sym.next(e)
+        }
+        n = 0
+        while n < nsections {
+            if section_placed[n] == -1 {
+                if section_fill[n] != 0 and errors == 0 and not p8asm_expr.first_pass {
+                    error("a section is used and nowhere placed (.dsection)")
+                    return
+                }
+                section_placed[n] = 0
+            }
+            if section_placed[n] != section_start[n] or section_fill[n] != section_size[n]
+                changed = true
+            section_start[n] = section_placed[n]
+            section_size[n] = section_fill[n]
+            n++
+        }
     }
 }

@@ -28,8 +28,9 @@ p8asm_line {
         return text[pos] == 0 or text[pos] == ';'
     }
 
+    ; (bytes above 127 are letters too: a name can be in UTF-8, as p8c writes floats.π)
     sub is_letter(ubyte c) -> bool {
-        return (c >= 'a' and c <= 'z') or (c >= 'A' and c <= 'Z')
+        return (c >= 'a' and c <= 'z') or (c >= 'A' and c <= 'Z') or (c > 127 and c != 160)
     }
 
     sub is_digit(ubyte c) -> bool {

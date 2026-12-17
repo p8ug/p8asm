@@ -27,7 +27,7 @@ p8asm_sym {
     const ubyte E_NEXT = 0          ; 2: the next in the chain
     const ubyte E_VALUE = 2         ; 4
     const ubyte E_FLAGS = 6
-    const ubyte E_PASS = 7          ; the pass that defined it last
+    const ubyte E_PASS = 7          ; the pass that defined it last, and its section
     const ubyte E_SCOPE = 8         ; 2
     const ubyte E_CHILD = 10        ; 2: the scope of the names inside it (a block), or 0
     const ubyte E_LEN = 12
@@ -135,12 +135,22 @@ p8asm_sym {
         heap[e + E_FLAGS] = f
     }
 
+    ; (the pass is in the low five bits of its byte, the section in the three above)
     sub pass_of(uword e) -> ubyte {
-        return heap[e + E_PASS]
+        return heap[e + E_PASS] & 31
     }
 
     sub set_pass(uword e, ubyte pass) {
-        heap[e + E_PASS] = pass
+        heap[e + E_PASS] = (heap[e + E_PASS] & $e0) | pass
+    }
+
+    ; the section that a label is in: 0 for none, else its number and one
+    sub section_of(uword e) -> ubyte {
+        return heap[e + E_PASS] >> 5
+    }
+
+    sub set_section(uword e, ubyte section) {
+        heap[e + E_PASS] = (heap[e + E_PASS] & 31) | (section << 5)
     }
 
     sub scope_of(uword e) -> uword {

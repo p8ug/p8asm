@@ -15,7 +15,7 @@ if [ -z "$source" ]; then
     source=$work/big.asm
     python3 "$root/tools/gen_big.py" > "$source"
 fi
-p8c -target c64 -srcdirs "$root/src:$root/io" -out "$work" "$root/cli/asmtime.p8" > "$work/build.log" 2>&1 || { cat "$work/build.log"; exit 1; }
+p8c -target c64 -srcdirs "$root/src:$root/io:$root/out/stream" -out "$work" "$root/cli/asmtime.p8" > "$work/build.log" 2>&1 || { cat "$work/build.log"; exit 1; }
 python3 -c '
 import sys
 out = bytearray()
