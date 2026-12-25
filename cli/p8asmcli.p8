@@ -25,7 +25,8 @@ main {
         txt.print("  -c            the 65C02's instructions (--m65c02)\n")
         txt.print("  --long-branch a branch that is too far becomes one around a jmp\n")
         txt.print("  --c256-pgz    a .pgz, the Foenix F256's program file\n")
-        txt.print("  --output-exec=NAME  the label where such a program starts (default: its first byte)\n")
+        txt.print("  --rp6502      a .rp6502, the Picocomputer 6502's ROM file\n")
+        txt.print("  --output-exec=NAME  the label where a .pgz or .rp6502 starts (default: its first byte)\n")
         txt.print("  -l FILE       write the labels to a file (--labels)\n")
         txt.print("  -q            print nothing but errors (--quiet)\n")
         sys.exit(2)
@@ -64,6 +65,8 @@ main {
                 p8asm.long_branches = true
             else if strings.compare(arg, "--c256-pgz") == 0
                 p8asm_out.pgz = true
+            else if strings.compare(arg, "--rp6502") == 0
+                p8asm_out.rp6502 = true
             else if strings.startswith(arg, "--output-exec=")
                 p8asm.start_name = arg + 14
             else if strings.compare(arg, "--cbm-prg") == 0 or strings.compare(arg, "--no-monitor") == 0 or (arg[1] == 'W' and arg[0] == '-') {

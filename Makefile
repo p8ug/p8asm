@@ -5,6 +5,7 @@
 #   make x16        the module on a Commander X16 in x16emu, against 64tass
 #   make f256       the module on a Foenix F256 in MAME, against 64tass (F256RUN: p8p8's
 #                   tests/f256run.sh, with the environment that script asks for)
+#   make rp6502     the module on a Picocomputer 6502 in rp6502-emu, against 64tass
 #   make check      does the module build for the 6502 machines?
 #   make p8c        programs that p8c writes (P8SOURCES: Prog8 sources), against 64tass
 
@@ -32,6 +33,9 @@ x16:
 f256:
 	@tests/f256.sh
 
+rp6502:
+	@tests/rp6502.sh
+
 check:
 	@for t in cx16 c64 c128 mega65 f256; do \
 		rm -rf build/$$t; mkdir -p build/$$t; \
@@ -39,6 +43,10 @@ check:
 			&& echo "$$t: $$(cat build/$$t/asmtest.prg build/$$t/asmtest.pgz 2> /dev/null | wc -c | tr -d ' ') bytes" \
 			|| { echo "$$t: does not build"; grep -v warning build/check.log | head -3; exit 1; }; \
 	done
+	@mkdir -p build/rp6502; \
+	$(P8C) -target rp6502 -srcdirs src:io/rp6502:out/rp6502 -out build/rp6502 cli/asmtest.p8 > build/check.log 2>&1 \
+		&& echo "rp6502: $$(wc -c < build/rp6502/asmtest.rp6502 | tr -d ' ') bytes" \
+		|| { echo "rp6502: does not build"; grep -v warning build/check.log | head -3; exit 1; }
 
 p8c: build/p8asm
 	@tests/p8c.sh c64 $(P8SOURCES)
@@ -47,4 +55,4 @@ p8c: build/p8asm
 clean:
 	rm -rf build
 
-.PHONY: test x16 f256 check p8c clean
+.PHONY: test x16 f256 rp6502 check p8c clean

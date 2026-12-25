@@ -114,7 +114,8 @@ message .null "hello, world"
 
 With p8lib: add `p8asm` to the
 project's `p8lib.toml`.  Without: give the compiler `-srcdirs` with `src`,
-`io` and `out/stream` (or `out/memory`).
+`io` and `out/stream` (or `out/memory`); for the Picocomputer 6502 `src`,
+`io/rp6502` and `out/rp6502`.
 
 ```
 %import p8asm
@@ -133,7 +134,7 @@ project's `p8lib.toml`.  Without: give the compiler `-srcdirs` with `src`,
 |---|---|
 | `p8asm.assemble(name) -> bool` | assembles a source file; true without errors |
 | `p8asm.case_sensitive`, `p8asm.ascii`, `p8asm.start_65c02`, `p8asm.long_branches` | options, set before: names in two cases; the source is ASCII and text becomes PETSCII (64tass's `-a`); the 65C02 from the start; a branch that is too far becomes the opposite one over a `jmp` |
-| `p8asm.start_name` | option: the name of the label where the program starts, for a file that says so (a `.pgz`); without it that is the first byte |
+| `p8asm.start_name` | option: the name of the label where the program starts, for a file that says so (a `.pgz`, a `.rp6502`); without it that is the first byte |
 | `p8asm.errors`, `p8asm.passes`, `p8asm.any_output`, `p8asm.first_address`, `p8asm.end_address`, `p8asm.start_address` | the result.  `start_address` is set before `p8asm_out.end()` is called |
 | `p8asm_sym.init(memory, size)` | the memory for the names and the macros' lines: 256 bytes, 13 for a name plus its length, a macro's lines as they are.  It can be anywhere |
 | `p8asm_sym.first()`, `next(e)`, `get_name(e)`, `value(e)`, `flags(e)`, `scope_of(e)` | all names afterwards, for a list of labels |
@@ -192,6 +193,35 @@ segment's start, and of the last one, into a buffer.  Such a module writes
 the signature in `begin()`, a segment for each piece of bytes as it has
 them (or one for all of it when it knows the length at the end and can
 still write in front), and the start with `p8asm.start_address` in `end()`.
+
+### A .rp6502 for the Picocomputer 6502
+
+On that machine the output module is `out/rp6502` (and the source module
+`io/rp6502`, which differs from `io/` only in how the library's `diskio`
+says that a file has ended there).  It writes the ROM file that the
+machine loads:
+
+    #!RP6502                    the first line; lines end in CR LF
+    #>$length $crc              the group of chunks: so many bytes follow,
+                                with this CRC-32 (zlib's)
+    $address $length $crc       a chunk: so many bytes (1024 at most) for
+    ...                         that address, then the bytes
+    $fffc $002 $crc             the last chunk: where the program starts
+                                (`p8asm.start_address`)
+
+The group's line stands in front of what it counts, so `out/rp6502` leaves
+room for it and writes it at the end (the system's files can go back);
+`out/memory` writes the same file with `p8asm_out.rp6502 = true`.
+
+A program with an output module of its own has the layout in the module
+`p8asm_rp6502` (in `src`): `first_line(buffer)`, `group_line(buffer,
+length, crc)`, `chunk_line(buffer, address, length, crc)` and
+`start_chunk(buffer, address)` each put a line into a buffer and give its
+length (`FIRST_LINE`, `GROUP_LINE`, `CHUNK_LINE` and `START_CHUNK` are
+those lengths, `CHUNK` the 1024), and a check sum is `CRC_NEW`, then
+`crc_add(crc, bytes, count)` for the bytes as they come, then
+`crc_end(crc)`.  The group's check sum is over the chunks' lines and
+their bytes, the start's chunk included.
 
 On an F256 the source is read as it is (no `p8asm.ascii`, unless the
 program is for a Commodore), and the library's `diskio` reads lines as the
@@ -270,12 +300,14 @@ p8asm [options] source.asm
   -c            the 65C02's instructions (--m65c02)
   --long-branch a branch that is too far becomes one around a jmp
   --c256-pgz    a .pgz, the Foenix F256's program file
-  --output-exec=NAME  the label where such a program starts (default: its first byte)
+  --rp6502      a .rp6502, the Picocomputer 6502's ROM file
+  --output-exec=NAME  the label where a .pgz or .rp6502 starts (default: its first byte)
   -l FILE       write the labels to a file (--labels)
   -q            print nothing but errors (--quiet)
 ```
 
 The options are 64tass's, so a build line for one works with the other.
+(`--rp6502` is p8asm's own: 64tass has no such format.)
 
 ## Programs that p8c writes
 
@@ -305,7 +337,9 @@ the same in x16emu, with the sources as PETSCII, once as one program and
 once with the module in four overlays, and both again with the names in
 extended memory.  `make f256` does it on a Foenix F256 in MAME, where the
 program is a `.pgz` (it needs p8p8's `tests/f256run.sh`: see
-`tests/f256.sh`).  `make check` builds it
+`tests/f256.sh`).  `make rp6502` does it on a Picocomputer
+6502 in rp6502-emu, where the program is a `.rp6502`, and starts one such
+ROM file.  `make check` builds it
 for each 6502 machine.  `tests/time64.sh` times it on a C64 in VICE, `tests/p8c.sh` compares
 programs that p8c writes.
 

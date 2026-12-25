@@ -1,5 +1,5 @@
 ; A small driver for a 6502 machine: assembles TEST.ASM from the disk to TEST.PRG (on
-; a Foenix F256: to TEST.PGZ) and says how it went.  (The tests use it to try the module on a machine; a program with
+; a Foenix F256: to TEST.PGZ, on a Picocomputer 6502: to TEST.RP6502) and says how it went.  (The tests use it to try the module on a machine; a program with
 ; a prompt of its own would look much the same.)
 
 %import textio
@@ -11,13 +11,14 @@ main {
     const uword HEAP = 4096
     const uword FAR_HEAP = 32768
     const ubyte F256 = 25           ; sys.target on a Foenix F256
+    const ubyte RP6502 = 5          ; ... and on a Picocomputer 6502
     ubyte[8] options
     ubyte[32] row
 
     ; the program's file as it is on the disk: lines of hex digits behind "file"
     sub show_file() {
         txt.print("\nfile\n")
-        if not diskio.f_open(p8asm_out.name + (if sys.target == F256 then 0 else 2))
+        if not diskio.f_open(p8asm_out.name + (if sys.target == F256 or sys.target == RP6502 then 0 else 2))
             return
         repeat {
             ubyte n = lsb(diskio.f_read(row, len(row)))
@@ -47,10 +48,13 @@ main {
             p8asm_out.name = "test.pgz"
             p8asm_out.pgz = true
         }
+        if sys.target == RP6502
+            p8asm_out.name = "test.rp6502"
         bool show = false
         ; options, a letter each, in the file TEST.OPT when there is one:
         ; L long branches, C names in two cases, 2 the 65C02, A the source is ASCII
-        ; and text becomes PETSCII, X the program's file is shown afterwards in hex
+        ; and text becomes PETSCII, X the program's file is shown afterwards in hex,
+        ; S the program starts at its label "start"
         if diskio.f_open("test.opt") {
             ubyte n = lsb(diskio.f_read(options, len(options) - 1))
             diskio.f_close()
@@ -62,6 +66,7 @@ main {
                     '2' -> p8asm.start_65c02 = true
                     'a' -> p8asm.ascii = true
                     'x' -> show = true
+                    's' -> p8asm.start_name = "start"
                     else -> { }
                 }
             }

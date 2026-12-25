@@ -13,8 +13,12 @@
 - `f256.sh`: the same on a Foenix F256 in MAME, for the sources of `ok/`
   that the module can write in the order of their addresses.  The program
   is a `.pgz` there; the driver shows the file in hex, and what it and
-  64tass's put into memory must be the same (`tools/pgzimage.py`).
+  64tass's put into memory must be the same (`tools/image.py`).
   `run.sh` tries the host's `.pgz` too.
+- `rp6502.sh`: the same on a Picocomputer 6502 in rp6502-emu; the program
+  is a `.rp6502`, whose lengths and check sums are tried too.  Then
+  `rp6502/hello.asm`, a program for that machine, is assembled there and
+  the ROM file started.
 
 `ok/allopcodes.asm` is from [cx16assem](https://codeberg.org/irmen/cx16assem)
 by Irmen de Jong, under the MIT licence:

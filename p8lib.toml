@@ -17,6 +17,6 @@ cx16 = ["src", "io", "out/stream"]
 f256 = ["src", "io", "out/stream"]
 mega65 = ["src", "io", "out/stream"]
 llvm64 = ["src", "io", "out/memory"]
-rp6502 = ["src"]
+rp6502 = ["src", "io/rp6502", "out/rp6502"]
 
 [dependencies]

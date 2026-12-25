@@ -56,8 +56,8 @@ for name in hello gaps sections; do
     flags=$(sed -n '1s/^;! *//p' "$name.asm")
     64tass -q $flags --c256-pgz $exec_flag -o "$work/$name.ref.pgz" "$name.asm" > /dev/null 2>&1
     "$p8asm" -q $flags --c256-pgz $exec_flag -o "$work/$name.pgz" "$name.asm" > "$work/$name.out" 2>&1
-    python3 "$here/../tools/pgzimage.py" "$work/$name.ref.pgz" | grep -v -e '^start' -e '^first' > "$work/ref.image"
-    python3 "$here/../tools/pgzimage.py" "$work/$name.pgz" 2> /dev/null | grep -v -e '^start' -e '^first' > "$work/got.image"
+    python3 "$here/../tools/image.py" "$work/$name.ref.pgz" | grep -v -e '^start' -e '^first' > "$work/ref.image"
+    python3 "$here/../tools/image.py" "$work/$name.pgz" 2> /dev/null | grep -v -e '^start' -e '^first' > "$work/got.image"
     if [ -n "$exec_flag" ] && ! cmp -s "$work/$name.ref.pgz" "$work/$name.pgz"; then
         different=$((different + 1))
         echo "DIFFERENT: ok/$name.asm as a .pgz (the file)"
@@ -67,6 +67,22 @@ for name in hello gaps sections; do
     else
         different=$((different + 1))
         echo "DIFFERENT: ok/$name.asm as a .pgz"
+    fi
+done
+# a .rp6502 (the Picocomputer 6502's ROM file): its lengths and check sums are right, and
+# it puts the bytes of 64tass's program at their addresses
+for name in hello sections longbranch; do
+    flags=$(sed -n '1s/^;! *//p' "$name.asm")
+    64tass -q $flags -o "$work/$name.ref.prg" "$name.asm" > /dev/null 2>&1
+    "$p8asm" -q $flags --rp6502 -o "$work/$name.rp6502" "$name.asm" > "$work/$name.out" 2>&1
+    python3 "$here/../tools/image.py" "$work/$name.ref.prg" | grep -v '^start' > "$work/ref.image"
+    python3 "$here/../tools/image.py" "$work/$name.rp6502" 2> "$work/got.err" | grep -v '^start' > "$work/got.image"
+    if [ -s "$work/ref.image" ] && cmp -s "$work/ref.image" "$work/got.image"; then
+        same=$((same + 1))
+        echo "ok: ok/$name.asm as a .rp6502"
+    else
+        different=$((different + 1))
+        echo "DIFFERENT: ok/$name.asm as a .rp6502 $(cat "$work/got.err")"
     fi
 done
 echo "p8asm tests: $same as expected, $different different"

@@ -4,6 +4,7 @@
 
 %import diskio
 %import p8asm_pgz
+%import p8asm_rp6502
 
 p8asm_out {
     %option ignore_unused
@@ -15,6 +16,8 @@ p8asm_out {
     bool load_address = true        ; it starts with its address in two bytes (a .prg)
     bool pgz = false                ; a .pgz (the Foenix F256): one segment, and
                                     ; p8asm.start_address ends it
+    bool rp6502 = false             ; a .rp6502 (the Picocomputer 6502's ROM file), which
+                                    ; p8asm.start_address ends too
 
     const uword HALF = 32768
     ^^ubyte low_half = memory("p8asm_out_low", HALF, 0)
@@ -58,6 +61,18 @@ p8asm_out {
         if not diskio.f_open_w(name)
             return false
         bool ok = true
+        if rp6502 {
+            ; once for the length and the check sum of all chunks, then into the file
+            rom_writing = false
+            rom_chunks()
+            ok = diskio.f_write(rom_line, p8asm_rp6502.first_line(rom_line))
+            ok = ok and diskio.f_write(rom_line, p8asm_rp6502.group_line(rom_line, rom_length, p8asm_rp6502.crc_end(rom_crc)))
+            rom_writing = true
+            rom_ok = ok
+            rom_chunks()
+            diskio.f_close_w()
+            return rom_ok
+        }
         if pgz {
             head[0] = p8asm_pgz.SIGNATURE
             p8asm_pgz.segment(&head[1], lowest, highest - lowest + 1)
@@ -85,5 +100,47 @@ p8asm_out {
         }
         diskio.f_close_w()
         return ok
+    }
+
+    ; ---- a .rp6502 ----
+    ^^ubyte rom_piece = memory("p8asm_out_chunk", p8asm_rp6502.CHUNK, 0)
+    ubyte[p8asm_rp6502.START_CHUNK] rom_line
+    bool rom_writing
+    bool rom_ok
+    long rom_length
+    long rom_crc
+
+    sub rom_part(^^ubyte data, uword count) {
+        if rom_writing
+            rom_ok = rom_ok and diskio.f_write(data, count)
+        else {
+            rom_crc = p8asm_rp6502.crc_add(rom_crc, data, count)
+            rom_length += count as long
+        }
+    }
+
+    ; every chunk from the lowest address to the highest, then the one for the start
+    sub rom_chunks() {
+        rom_length = 0
+        rom_crc = p8asm_rp6502.CRC_NEW
+        long at = lowest as long
+        while at <= (highest as long) {
+            uword count = p8asm_rp6502.CHUNK
+            if (highest as long) - at + 1 < (count as long)
+                count = lsw((highest as long) - at + 1)
+            uword i
+            for i in 0 to count - 1 {
+                uword address = lsw(at) + i
+                if address < HALF
+                    rom_piece[i] = low_half[address]
+                else
+                    rom_piece[i] = high_half[address - HALF]
+            }
+            long crc = p8asm_rp6502.crc_end(p8asm_rp6502.crc_add(p8asm_rp6502.CRC_NEW, rom_piece, count))
+            rom_part(rom_line, p8asm_rp6502.chunk_line(rom_line, lsw(at), count, crc))
+            rom_part(rom_piece, count)
+            at += count as long
+        }
+        rom_part(rom_line, p8asm_rp6502.start_chunk(rom_line, p8asm.start_address))
     }
 }
