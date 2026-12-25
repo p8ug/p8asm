@@ -3,6 +3,8 @@
 #   make            build/p8asm, the command (needs p8c)
 #   make test       every file of tests/ against 64tass and the expected errors
 #   make x16        the module on a Commander X16 in x16emu, against 64tass
+#   make f256       the module on a Foenix F256 in MAME, against 64tass (F256RUN: p8p8's
+#                   tests/f256run.sh, with the environment that script asks for)
 #   make check      does the module build for the 6502 machines?
 #   make p8c        programs that p8c writes (P8SOURCES: Prog8 sources), against 64tass
 
@@ -27,11 +29,14 @@ x16:
 	@XMEM=1 tests/x16.sh
 	@OVERLAYS=1 XMEM=1 tests/x16.sh
 
+f256:
+	@tests/f256.sh
+
 check:
-	@for t in cx16 c64 c128 mega65; do \
-		mkdir -p build/$$t; \
+	@for t in cx16 c64 c128 mega65 f256; do \
+		rm -rf build/$$t; mkdir -p build/$$t; \
 		$(P8C) -target $$t -srcdirs $(SRCDIRS) -out build/$$t cli/asmtest.p8 > build/check.log 2>&1 \
-			&& echo "$$t: $$(wc -c < build/$$t/asmtest.prg | tr -d ' ') bytes" \
+			&& echo "$$t: $$(cat build/$$t/asmtest.prg build/$$t/asmtest.pgz 2> /dev/null | wc -c | tr -d ' ') bytes" \
 			|| { echo "$$t: does not build"; grep -v warning build/check.log | head -3; exit 1; }; \
 	done
 
@@ -42,4 +47,4 @@ p8c: build/p8asm
 clean:
 	rm -rf build
 
-.PHONY: test x16 check p8c clean
+.PHONY: test x16 f256 check p8c clean

@@ -25,6 +25,8 @@ p8asm {
     bool ascii = false              ; the source is ASCII: characters become PETSCII (64tass -a)
     bool start_65c02 = false        ; the 65C02's instructions without a .cpu line
     bool long_branches = false      ; a branch that is too far becomes one around a jmp
+    ^^ubyte start_name = 0          ; the name of the label where the program starts
+                                    ; (for a file that says so, a .pgz); 0: its first byte
 
     ; ---- the result ----
     uword errors
@@ -32,6 +34,7 @@ p8asm {
     bool any_output                 ; the program has bytes: from first_address ...
     uword first_address
     long end_address                ; ... to before this one
+    uword start_address             ; where it starts: start_name's value, or first_address
 
     const ubyte MAX_PASSES = 14
     const uword WANTED = $fffe      ; the scope of names that the first pass could not place
@@ -151,6 +154,7 @@ p8asm {
             run_pass(name)
             quiet = false
             p8asm_expr.final = false
+            find_start()
             if any_output and not p8asm_out.end()
                 error(p8asm_line.keep("cannot write the program"))
             if loud
@@ -163,6 +167,27 @@ p8asm {
         }
         passes = pass
         return errors == 0
+    }
+
+    ; where the program starts, for the output module: before it ends the file
+    sub find_start() {
+        start_address = first_address
+        if start_name == 0
+            return
+        ubyte n = 0
+        while start_name[n] != 0 and n < p8asm_line.MAX_NAME {
+            p8asm_line.name[n] = start_name[n]
+            if not case_sensitive
+                p8asm_line.name[n] = p8asm_line.lower(start_name[n])
+            n++
+        }
+        p8asm_line.name[n] = 0
+        p8asm_line.name_len = n
+        uword e = p8asm_sym.find(0)
+        if e != 0 and (p8asm_sym.flags(e) & p8asm_sym.KNOWN) != 0
+            start_address = lsw(p8asm_sym.value(e))
+        else
+            error(p8asm_line.keep("the name of the program's start is not a label"))
     }
 
     sub run_pass(str name) {

@@ -102,6 +102,10 @@ message .null "hello, world"
 - A name inside a block that is used above the block is read as one more
   pass over the source.
 - A line is at most 255 characters, a name 47.
+- A `.pgz` (`--c256-pgz`) always has the segment that says where the
+  program starts; 64tass writes it only with `--output-exec`.  Room that
+  the source leaves between addresses is zeros in the file, where 64tass
+  starts a new segment.
 - When the first reading finds mistakes, names without a value are only
   said once those are gone.  A mistake inside a `.proc` is said in the last
   pass, since the routine may be one that is left out.
@@ -129,7 +133,8 @@ project's `p8lib.toml`.  Without: give the compiler `-srcdirs` with `src`,
 |---|---|
 | `p8asm.assemble(name) -> bool` | assembles a source file; true without errors |
 | `p8asm.case_sensitive`, `p8asm.ascii`, `p8asm.start_65c02`, `p8asm.long_branches` | options, set before: names in two cases; the source is ASCII and text becomes PETSCII (64tass's `-a`); the 65C02 from the start; a branch that is too far becomes the opposite one over a `jmp` |
-| `p8asm.errors`, `p8asm.passes`, `p8asm.any_output`, `p8asm.first_address`, `p8asm.end_address` | the result |
+| `p8asm.start_name` | option: the name of the label where the program starts, for a file that says so (a `.pgz`); without it that is the first byte |
+| `p8asm.errors`, `p8asm.passes`, `p8asm.any_output`, `p8asm.first_address`, `p8asm.end_address`, `p8asm.start_address` | the result.  `start_address` is set before `p8asm_out.end()` is called |
 | `p8asm_sym.init(memory, size)` | the memory for the names and the macros' lines: 256 bytes, 13 for a name plus its length, a macro's lines as they are.  It can be anywhere |
 | `p8asm_sym.first()`, `next(e)`, `get_name(e)`, `value(e)`, `flags(e)`, `scope_of(e)` | all names afterwards, for a list of labels |
 
@@ -162,6 +167,35 @@ closes a file for the one it includes and opens it again afterwards.
 `out/stream` writes the program to a file as it is made (`p8asm_out.name`,
 `p8asm_out.load_address`), `out/memory` keeps all 64 KB and writes the file
 at the end.
+
+### A .pgz for the Foenix F256
+
+With `p8asm_out.pgz = true` both output modules write a `.pgz`, the file
+that the F256's `pexec` loads, and not a `.prg`:
+
+    the byte $5a ("Z")
+    segments: an address in three bytes, a length in three bytes (low byte
+        first in both), then that many bytes
+    a last segment of length 0: its address is where the program starts
+
+A file can have any number of segments.  So `out/stream`, which does not
+know the program's length while it writes, makes a segment of every piece
+it writes (128 bytes at most, six more in the file for each), and
+`out/memory` writes one segment.  The last segment has
+`p8asm.start_address`.
+
+A program with an output module of its own has the layout in the module
+`p8asm_pgz` (in `src`, so it is always there):
+`p8asm_pgz.SIGNATURE`, and `p8asm_pgz.segment(buffer, address, length)` and
+`p8asm_pgz.start(buffer, address)`, which put the six bytes (`HEAD`) of a
+segment's start, and of the last one, into a buffer.  Such a module writes
+the signature in `begin()`, a segment for each piece of bytes as it has
+them (or one for all of it when it knows the length at the end and can
+still write in front), and the start with `p8asm.start_address` in `end()`.
+
+On an F256 the source is read as it is (no `p8asm.ascii`, unless the
+program is for a Commodore), and the library's `diskio` reads lines as the
+X16's does, so `io/` is the same module there.
 
 ### In a program with overlays
 
@@ -235,6 +269,8 @@ p8asm [options] source.asm
   -C            names in capitals and small letters are different (--case-sensitive)
   -c            the 65C02's instructions (--m65c02)
   --long-branch a branch that is too far becomes one around a jmp
+  --c256-pgz    a .pgz, the Foenix F256's program file
+  --output-exec=NAME  the label where such a program starts (default: its first byte)
   -l FILE       write the labels to a file (--labels)
   -q            print nothing but errors (--quiet)
 ```
@@ -267,7 +303,9 @@ and compares the programs, and checks what p8asm says about the ones in
 `tests/err`.  `make x16` builds the module for the Commander X16 and does
 the same in x16emu, with the sources as PETSCII, once as one program and
 once with the module in four overlays, and both again with the names in
-extended memory.  `make check` builds it
+extended memory.  `make f256` does it on a Foenix F256 in MAME, where the
+program is a `.pgz` (it needs p8p8's `tests/f256run.sh`: see
+`tests/f256.sh`).  `make check` builds it
 for each 6502 machine.  `tests/time64.sh` times it on a C64 in VICE, `tests/p8c.sh` compares
 programs that p8c writes.
 

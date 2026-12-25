@@ -10,6 +10,11 @@
   four overlays (`overlays.p8inc`), its texts with it.  With `XMEM=1` the names
   are in extended memory (the switch in `xmem/p8asm_features.p8`);
   `time64.sh` takes it too, with a REU.
+- `f256.sh`: the same on a Foenix F256 in MAME, for the sources of `ok/`
+  that the module can write in the order of their addresses.  The program
+  is a `.pgz` there; the driver shows the file in hex, and what it and
+  64tass's put into memory must be the same (`tools/pgzimage.py`).
+  `run.sh` tries the host's `.pgz` too.
 
 `ok/allopcodes.asm` is from [cx16assem](https://codeberg.org/irmen/cx16assem)
 by Irmen de Jong, under the MIT licence:

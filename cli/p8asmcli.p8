@@ -24,6 +24,8 @@ main {
         txt.print("  -C            names in capitals and small letters are different (--case-sensitive)\n")
         txt.print("  -c            the 65C02's instructions (--m65c02)\n")
         txt.print("  --long-branch a branch that is too far becomes one around a jmp\n")
+        txt.print("  --c256-pgz    a .pgz, the Foenix F256's program file\n")
+        txt.print("  --output-exec=NAME  the label where such a program starts (default: its first byte)\n")
         txt.print("  -l FILE       write the labels to a file (--labels)\n")
         txt.print("  -q            print nothing but errors (--quiet)\n")
         sys.exit(2)
@@ -60,6 +62,10 @@ main {
                 p8asm.start_65c02 = true
             else if strings.compare(arg, "--long-branch") == 0
                 p8asm.long_branches = true
+            else if strings.compare(arg, "--c256-pgz") == 0
+                p8asm_out.pgz = true
+            else if strings.startswith(arg, "--output-exec=")
+                p8asm.start_name = arg + 14
             else if strings.compare(arg, "--cbm-prg") == 0 or strings.compare(arg, "--no-monitor") == 0 or (arg[1] == 'W' and arg[0] == '-') {
                 ; (as 64tass has them: the format is that one, and there is no listing
                 ;  or warning to leave out)
