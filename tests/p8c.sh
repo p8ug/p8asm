@@ -9,6 +9,10 @@ here=$(cd "$(dirname "$0")" && pwd)
 p8asm=${P8ASM:-$here/../build/p8asm}
 target=$1
 shift
+# (p8c names the processor to 64tass on its command line, and ".cpu default" in the
+# library's assembly goes back to that one)
+cpu=
+[ "$target" = mega65 ] && cpu=--m45gs02
 work=$(mktemp -d "${TMPDIR:-/tmp}/p8asm_p8c.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 same=0
@@ -22,7 +26,7 @@ for f in "$@"; do
         skipped=$((skipped + 1))
         continue
     fi
-    if "$p8asm" -a -C --long-branch -o "$work/$name.p8a" "$work/$name.asm" > "$work/out.log" 2>&1 && cmp -s "$work/$name.p8a" "$work/$name.prg"; then
+    if "$p8asm" -a -C --long-branch $cpu -o "$work/$name.p8a" "$work/$name.asm" > "$work/out.log" 2>&1 && cmp -s "$work/$name.p8a" "$work/$name.prg"; then
         same=$((same + 1))
         passes=$((passes + $(sed -n 's/.* \([0-9]*\) passes.*/\1/p' "$work/out.log")))
     else

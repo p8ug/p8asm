@@ -8,7 +8,8 @@
   of `ok/` and `err/` in x16emu; the programs must be 64tass's, the
   messages the ones of the `.txt`.  With `OVERLAYS=1` the module is in
   four overlays (`overlays.p8inc`), its texts with it.  With `XMEM=1` the names
-  are in extended memory (the switch in `xmem/p8asm_features.p8`);
+  are in extended memory (the switch in `xmem/p8asm_features.p8`), with `CPU45=1`
+  the module has the 45GS02 (`cpu/45gs02`, for the sources whose names end in 45);
   `time64.sh` takes it too, with a REU.
 - `f256.sh`: the same on a Foenix F256 in MAME, for the sources of `ok/`
   that the module can write in the order of their addresses.  The program

@@ -1,6 +1,6 @@
 [package]
 name = "p8asm"
-description = "A 6502 and 65C02 assembler for source in 64tass's syntax, as a module: labels, expressions, data, included files, conditions, blocks, macros and sections."
+description = "A 6502, 65C02 and (as a switch) 45GS02 assembler for source in 64tass's syntax, as a module: labels, expressions, data, included files, conditions, blocks, macros and sections."
 license = "MIT"
 prog8 = "14"
 docs = ["README.md"]
@@ -15,7 +15,7 @@ c128 = ["src", "io", "out/stream"]
 c64 = ["src", "io", "out/stream"]
 cx16 = ["src", "io", "out/stream"]
 f256 = ["src", "io", "out/stream"]
-mega65 = ["src", "io", "out/stream"]
+mega65 = ["cpu/45gs02", "src", "io", "out/stream"]
 llvm64 = ["src", "io", "out/memory"]
 rp6502 = ["src", "io/rp6502", "out/rp6502"]
 

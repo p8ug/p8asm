@@ -52,7 +52,7 @@ main {
             p8asm_out.name = "test.rp6502"
         bool show = false
         ; options, a letter each, in the file TEST.OPT when there is one:
-        ; L long branches, C names in two cases, 2 the 65C02, A the source is ASCII
+        ; L long branches, C names in two cases, 2 the 65C02, 4 the 45GS02, A the source is ASCII
         ; and text becomes PETSCII, X the program's file is shown afterwards in hex,
         ; S the program starts at its label "start"
         if diskio.f_open("test.opt") {
@@ -64,6 +64,7 @@ main {
                     'l' -> p8asm.long_branches = true
                     'c' -> p8asm.case_sensitive = true
                     '2' -> p8asm.start_65c02 = true
+                    '4' -> p8asm.start_45gs02 = true
                     'a' -> p8asm.ascii = true
                     'x' -> show = true
                     's' -> p8asm.start_name = "start"

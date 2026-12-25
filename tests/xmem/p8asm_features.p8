@@ -9,4 +9,5 @@ p8asm_features {
     ; in main memory: p8asm_sym.init_xmem(address, size) says where.  Slower, and for
     ; a machine whose main memory is full.
     const bool XMEM_NAMES = true
+    const bool CPU_45GS02 = false
 }

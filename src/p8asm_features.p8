@@ -9,4 +9,8 @@ p8asm_features {
     ; in main memory: p8asm_sym.init_xmem(address, size) says where.  Slower, and for
     ; a machine whose main memory is full.
     const bool XMEM_NAMES = false
+
+    ; The 45GS02's instructions (the MEGA65's processor), after .cpu "45gs02" or with
+    ; p8asm.start_45gs02.
+    const bool CPU_45GS02 = false
 }

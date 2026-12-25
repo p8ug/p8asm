@@ -1,0 +1,5 @@
+values45.asm:4: error: the address must be in the zero page here
+values45.asm:5: error: the value does not fit in 16 bits
+values45.asm:6: error: the value does not fit in a byte
+values45.asm:7: error: the value does not fit in a byte
+4 error(s)
