@@ -9,6 +9,9 @@ docs = ["README.md"]
 # diskio; a program that keeps its source or its program elsewhere has its
 # own (p8lib srcdirs -own).
 replaceable = ["p8asm_io", "p8asm_out", "p8asm_features"]
+# p8asm_features is there twice for a machine whose build has more than the
+# plain one (cpu/45gs02, the MEGA65's): the first directory's is compiled.
+variants = ["p8asm_features"]
 
 [targets]
 c128 = ["src", "io", "out/stream"]
