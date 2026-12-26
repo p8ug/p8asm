@@ -13,4 +13,8 @@ p8asm_features {
     ; The 45GS02's instructions (the MEGA65's processor), after .cpu "45gs02" or with
     ; p8asm.start_45gs02.
     const bool CPU_45GS02 = true
+
+    ; The 65816's instructions, after .cpu "65816" or with p8asm.start_65816.  Addresses
+    ; in the program stay 16 bits: a program in one bank.
+    const bool CPU_65816 = false
 }

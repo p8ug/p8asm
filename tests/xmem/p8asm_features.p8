@@ -10,4 +10,5 @@ p8asm_features {
     ; a machine whose main memory is full.
     const bool XMEM_NAMES = true
     const bool CPU_45GS02 = false
+    const bool CPU_65816 = false
 }

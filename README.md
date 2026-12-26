@@ -35,7 +35,8 @@ message .null "hello, world"
   the option), the 65C02's.  Not `rmb`, `smb`, `bbr` and `bbs`: the 65816
   that many Commander X16s have does not have them.  `asl` and `asl a` are
   the same; `ina`, `dea`, `bge` and `blt` are known.  In a build that
-  has them (see "The 45GS02"), the MEGA65's 45GS02 after `.cpu "45gs02"`.
+  has them (see "Other processors"), the MEGA65's 45GS02 after `.cpu
+  "45gs02"` and the 65816 after `.cpu "65816"`.
 - **Labels** with or without a colon, indented or not.  A name that starts
   with `_` is local: it belongs to the label before it.  `+` and `-` are
   labels without a name, reached with `+`, `++`, `-`, `--`.
@@ -51,8 +52,8 @@ message .null "hello, world"
   for room without a value.
 - **Files:** `.include "file"` (four deep), `.binary "file"[, offset[,
   length]]`.
-- **`.cpu "6502"`**, `"65c02"`, `"w65c02"`, `"45gs02"`, `"default"` (the
-  one of the options); **`.end`**.
+- **`.cpu "6502"`**, `"65c02"`, `"w65c02"`, `"45gs02"`, `"65816"`, `"default"`
+  (the one of the options); **`.end`**.
 - **`.if`** (`.ifne`), `.ifeq`, `.ifpl`, `.ifmi`, `.elsif`, `.else`,
   `.endif` (`.fi`), eight deep.
 - **Blocks:** `name .block` ... `.bend` has names of its own, reached from
@@ -137,7 +138,7 @@ project's `p8lib.toml`.  Without: give the compiler `-srcdirs` with `src`,
 |---|---|
 | `p8asm.assemble(name) -> bool` | assembles a source file; true without errors |
 | `p8asm.case_sensitive`, `p8asm.ascii`, `p8asm.start_65c02`, `p8asm.long_branches` | options, set before: names in two cases; the source is ASCII and text becomes PETSCII (64tass's `-a`); the 65C02 from the start; a branch that is too far becomes the opposite one over a `jmp` |
-| `p8asm.start_45gs02` | option: the 45GS02 from the start (64tass's `--m45gs02`), in a build that has it |
+| `p8asm.start_45gs02`, `p8asm.start_65816` | options: the 45GS02 or the 65816 from the start (64tass's `--m45gs02`, `--m65816`), in a build that has it |
 | `p8asm.start_name` | option: the name of the label where the program starts, for a file that says so (a `.pgz`, a `.rp6502`); without it that is the first byte |
 | `p8asm.errors`, `p8asm.passes`, `p8asm.any_output`, `p8asm.first_address`, `p8asm.end_address`, `p8asm.start_address` | the result.  `start_address` is set before `p8asm_out.end()` is called |
 | `p8asm_sym.init(memory, size)` | the memory for the names and the macros' lines: 256 bytes, 13 for a name plus its length, a macro's lines as they are.  It can be anywhere |
@@ -286,25 +287,31 @@ macro's line.  It costs about 3.8 KB of code on a C64, of which `xmem` is
 a part that a program already using it has paid, and time: see Speed.
 `p8asm_sym.init` is not for such a build.
 
-## The 45GS02
+## Other processors
 
-The MEGA65's processor is a switch of `p8asm_features` too, so that a
-program for another machine does not carry it (about 1.5 KB):
+The 45GS02 and the 65816 are switches of `p8asm_features` too, so that a
+program does not carry what it does not ask for (about 1.5 KB for the
+first and 2.2 KB for the second):
 
 ```
 p8asm_features {
     %option ignore_unused
     const bool XMEM_NAMES = false
     const bool CPU_45GS02 = true
+    const bool CPU_65816 = false
 }
 ```
 
-`cpu/45gs02` has that file; for the MEGA65 it is in the directories that
-`p8lib.toml` names, so a program built for that machine has the processor
-without doing anything.  (A program with a `p8asm_features` of its own
-needs the line for `CPU_45GS02` now, with either value.)
+`cpu/45gs02`, `cpu/65816` and `cpu/all` have that file.  For the MEGA65
+the first is in the directories that `p8lib.toml` names, so a program
+built for that machine has its processor without doing anything; the host
+has both.  A program for another machine that wants one has the module
+itself.  (A program with a `p8asm_features` of its own needs the lines for
+`CPU_45GS02` and `CPU_65816` now, with either value.)
 
-With it, `.cpu "45gs02"` or `p8asm.start_45gs02` gives the instructions
+### The 45GS02
+
+With the switch, `.cpu "45gs02"` or `p8asm.start_45gs02` gives the instructions
 with 64tass's names and forms:
 
 - the Z register and the rest of the 4510: `ldz`, `cpz`, `inz`, `dez`,
@@ -323,6 +330,28 @@ with 64tass's names and forms:
 and `bbs`, and none of 64tass's other names for the same instructions
 (`tad`, `rlw`, `cpa`, ...).
 
+### The 65816
+
+With the switch, `.cpu "65816"` or `p8asm.start_65816` gives:
+
+- the instructions: `rep`, `sep`, `xba`, `xce`, `phb`, `plb`, `phd`,
+  `pld`, `phk`, `tcd`, `tdc`, `tcs`, `tsc`, `txy`, `tyx`, `jsl`, `rtl`,
+  `jml`, `brl`, `per`, `pea`, `pei`, `mvn` and `mvp` (`mvn from,to`),
+  `cop`, `wdm`, `jsr (addr,x)`, `jmp [addr]`;
+- the forms `[dp]`, `[dp],y`, `n,s`, `(n,s),y`, and addresses of 24 bits
+  (`lda $123456`, `sta $123456,x`): taken when the value is larger than 16
+  bits, or asked for with `@l` in front (`@w` and `@b` ask for two bytes
+  and one);
+- `.al`, `.as`, `.xl`, `.xs`: whether `#` is 16 or 8 bits for the
+  accumulator, and for x and y;
+- with long branches, a branch that is too far is the opposite one over a
+  `brl`.
+
+Addresses in the program are 16 bits as before: a program in one bank (a
+value can be larger: `.long`, the forms above).  Not `.autsiz`,
+`.databank` and `.dpage` (the data bank is 0, the direct page is at 0),
+and none of 64tass's other names (`swa`, `tas`, `clp`, ...).
+
 The module builds with [p8p8](https://github.com/gillham/p8p8) (`p8c`) for
 the Commander X16, the C64, the C128, the MEGA65 and the host.  With the
 small driver `cli/asmtest.p8` it is about 28 KB on those machines.  For
@@ -340,6 +369,7 @@ p8asm [options] source.asm
   -C            names in capitals and small letters are different (--case-sensitive)
   -c            the 65C02's instructions (--m65c02)
   --m45gs02     the 45GS02's instructions
+  -x            the 65816's instructions (--m65816)
   --long-branch a branch that is too far becomes one around a jmp
   --c256-pgz    a .pgz, the Foenix F256's program file
   --rp6502      a .rp6502, the Picocomputer 6502's ROM file
@@ -358,7 +388,8 @@ as source for 64tass.  p8asm assembles that source to the same bytes: `make
 p8c P8SOURCES="..."` builds Prog8 programs with `p8c` for the C64, the
 Commander X16 and the MEGA65 and compares.  On 2026-12-17 that was 97 and
 99 programs of p8p8's tests, all the same; on 2026-12-25 74 for the
-MEGA65 (with `--m45gs02`, as p8c gives it to 64tass), all the same.
+MEGA65 (with `--m45gs02`, as p8c gives it to 64tass) and 87 for the
+Commander X16 with a 65816 (`p8c -cpu 65816`, `--m65816`), all the same.
 
 ```
 p8c -target c64 -asm hello.p8
@@ -378,8 +409,8 @@ and compares the programs, and checks what p8asm says about the ones in
 `tests/err`.  `make x16` builds the module for the Commander X16 and does
 the same in x16emu, with the sources as PETSCII, once as one program and
 once with the module in four overlays, and both again with the names in
-extended memory, and the 45GS02's sources with a build that has that
-processor.  `make f256` does it on a Foenix F256 in MAME, where the
+extended memory, and the 45GS02's and the 65816's sources with a build
+that has that processor.  `make f256` does it on a Foenix F256 in MAME, where the
 program is a `.pgz` (it needs p8p8's `tests/f256run.sh`: see
 `tests/f256.sh`).  `make rp6502` does it on a Picocomputer
 6502 in rp6502-emu, where the program is a `.rp6502`, and starts one such

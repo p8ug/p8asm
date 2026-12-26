@@ -24,6 +24,7 @@ main {
         txt.print("  -C            names in capitals and small letters are different (--case-sensitive)\n")
         txt.print("  -c            the 65C02's instructions (--m65c02)\n")
         txt.print("  --m45gs02     the 45GS02's instructions\n")
+        txt.print("  -x            the 65816's instructions (--m65816)\n")
         txt.print("  --long-branch a branch that is too far becomes one around a jmp\n")
         txt.print("  --c256-pgz    a .pgz, the Foenix F256's program file\n")
         txt.print("  --rp6502      a .rp6502, the Picocomputer 6502's ROM file\n")
@@ -62,6 +63,8 @@ main {
                 p8asm.case_sensitive = true
             else if strings.compare(arg, "-c") == 0 or strings.compare(arg, "--m65c02") == 0
                 p8asm.start_65c02 = true
+            else if strings.compare(arg, "-x") == 0 or strings.compare(arg, "--m65816") == 0
+                p8asm.start_65816 = true
             else if strings.compare(arg, "--m45gs02") == 0
                 p8asm.start_45gs02 = true
             else if strings.compare(arg, "--long-branch") == 0

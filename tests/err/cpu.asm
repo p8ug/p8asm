@@ -5,5 +5,5 @@
         bra *
         phx
         inc a
-        .cpu "65816"
+        .cpu "z80"
         lda 5/0

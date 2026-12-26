@@ -11,7 +11,7 @@
 
 P8C ?= p8c
 SRCDIRS = src:io:out/stream
-HOSTDIRS = cpu/45gs02:src:io:out/memory
+HOSTDIRS = cpu/all:src:io:out/memory
 SOURCES = $(wildcard src/*.p8 io/*.p8 out/*/*.p8 cpu/*/*.p8) cli/p8asmcli.p8
 
 build/p8asm: $(SOURCES)
@@ -24,6 +24,9 @@ src/p8asm_ops.p8: tools/gen_ops.py
 src/p8asm_ops45.p8: tools/gen_ops45.py
 	python3 tools/gen_ops45.py > $@
 
+src/p8asm_ops816.p8: tools/gen_ops816.py
+	python3 tools/gen_ops816.py > $@
+
 test: build/p8asm
 	@tests/run.sh build/p8asm
 
@@ -33,6 +36,7 @@ x16:
 	@XMEM=1 tests/x16.sh
 	@OVERLAYS=1 XMEM=1 tests/x16.sh
 	@CPU45=1 tests/x16.sh allopcodes allopcodes45 branches45 cpu45 longbranch err/cpu err/ops45 err/values45
+	@CPU816=1 tests/x16.sh allopcodes allopcodes816 wide816 branches816 cpu816 longbranch err/ops816 err/values816
 
 f256:
 	@tests/f256.sh
@@ -57,6 +61,7 @@ p8c: build/p8asm
 	@tests/p8c.sh c64 $(P8SOURCES)
 	@tests/p8c.sh cx16 $(P8SOURCES)
 	@tests/p8c.sh mega65 $(P8SOURCES)
+	@tests/p8c.sh cx16:65816 $(P8SOURCES)
 
 clean:
 	rm -rf build

@@ -15,6 +15,7 @@
 %import p8asm_expr
 %import p8asm_ops
 %import p8asm_ops45
+%import p8asm_ops816
 %import p8asm_io
 %import p8asm_out
 
@@ -28,6 +29,7 @@ p8asm {
     bool long_branches = false      ; a branch that is too far becomes one around a jmp
     bool start_45gs02 = false       ; the 45GS02's instructions without a .cpu line (in a
                                     ; build with p8asm_features.CPU_45GS02)
+    bool start_65816 = false        ; the 65816's (... CPU_65816)
     ^^ubyte start_name = 0          ; the name of the label where the program starts
                                     ; (for a file that says so, a .pgz); 0: its first byte
 
@@ -44,11 +46,16 @@ p8asm {
     const ubyte MAX_ERRORS = 20     ; then the pass is given up
 
     const bool HAS45 = p8asm_features.CPU_45GS02
-    const ubyte ONLY45 = 254        ; an instruction that p8asm_ops45 alone has
+    const bool HAS816 = p8asm_features.CPU_65816
+    const ubyte EXTRA_ONLY = 254    ; an instruction that p8asm_ops45 or p8asm_ops816 alone has
     ubyte pass
     bool c02
     bool c45                        ; the 45GS02 (c02 is true with it)
-    ubyte extra                     ; the instruction's number in p8asm_ops45, or NONE
+    bool c816                       ; the 65816 (c02 is true with it)
+    bool wide_a                     ; ... after .al: # is 16 bits for the accumulator
+    bool wide_x                     ; ... after .xl: for x and y
+    ubyte forced                    ; @b, @w, @l in front of an address: 1, 2, 3
+    ubyte extra                     ; the instruction's number in the processor's own table, or NONE
     ubyte in_front                  ; what its opcode has in front (p8asm_ops45.Q, LONG)
     bool resize                     ; pass 1: a size was decided too large
     bool changed                    ; a name got another value than in the pass before
@@ -209,7 +216,10 @@ p8asm {
         p8asm_expr.shifting = false
         scope_count = 0
         c45 = HAS45 and start_45gs02
-        c02 = start_65c02 or c45
+        c816 = HAS816 and start_65816 and not c45
+        c02 = start_65c02 or c45 or c816
+        wide_a = false
+        wide_x = false
         any_output = false
         back_said = false
         dry = false
@@ -746,7 +756,12 @@ p8asm {
                     and (p8asm_ops.found_opcode == $cb or p8asm_ops.found_opcode == $db)
                 found = p8asm_ops.NONE
             if found == p8asm_ops.NONE and extra != p8asm_ops.NONE
-                found = ONLY45
+                found = EXTRA_ONLY
+        }
+        if HAS816 and c816 {
+            extra = p8asm_ops816.find(c1, c2, c3)
+            if found == p8asm_ops.NONE and extra != p8asm_ops.NONE
+                found = EXTRA_ONLY
         }
         return found
     }
@@ -761,16 +776,24 @@ p8asm {
                 return true
             }
             ; ((zp) is written (zp),z for this one)
-            if mode == p8asm_ops.IZP or instruction == ONLY45
+            if mode == p8asm_ops.IZP or instruction == EXTRA_ONLY
                 return false
             in_front = 0
+        }
+        if HAS816 and c816 {
+            if extra != p8asm_ops.NONE and p8asm_ops816.has(extra, mode) {
+                p8asm_ops.found_opcode = p8asm_ops816.found_opcode
+                return true
+            }
+            if instruction == EXTRA_ONLY
+                return false
         }
         return p8asm_ops.has(instruction, mode, c02)
     }
 
     ; ... on the 65C02, whatever the processor of the moment is?
     sub has_c02(ubyte instruction, ubyte mode) -> bool {
-        if HAS45 and instruction == ONLY45
+        if (HAS45 or HAS816) and instruction == EXTRA_ONLY
             return false
         return p8asm_ops.has(instruction, mode, true)
     }
@@ -901,6 +924,30 @@ p8asm {
     ; an address: in a byte when it fits and the instruction has that form
     sub byte_or_word(ubyte instruction, ubyte short_mode, ubyte long_mode) {
         bool small = p8asm_expr.known and p8asm_expr.value >= 0 and p8asm_expr.value < 256
+        if HAS816 {
+            if c816 and (long_mode == p8asm_ops.ABS or long_mode == p8asm_ops.ABX) {
+                ; an address of 24 bits: when it is asked for (@l), when the value is
+                ; larger than 16 bits, or when the instruction has nothing else (jsl)
+                ubyte far_mode = p8asm_ops816.ALG
+                if long_mode == p8asm_ops.ABX
+                    far_mode = p8asm_ops816.ALX
+                bool far = forced == 3 or (forced == 0 and p8asm_expr.known and p8asm_expr.value > $ffff)
+                if not far
+                    far = not has(instruction, short_mode) and not has(instruction, long_mode)
+                if far and has(instruction, far_mode) {
+                    emit_opcode()
+                    if p8asm_expr.final and p8asm_expr.known and (p8asm_expr.value < 0 or p8asm_expr.value > $ffffff)
+                        error(p8asm_line.keep("the address does not fit in 24 bits"))
+                    emit_value(p8asm_expr.value, 3)
+                    end_of_line()
+                    return
+                }
+            }
+            if forced == 1
+                small = true
+            else if forced != 0
+                small = false
+        }
         if small and has(instruction, short_mode) {
             emit_opcode()
             emit(lsb(p8asm_expr.value))
@@ -933,12 +980,55 @@ p8asm {
             return
         }
         ubyte c = p8asm_line.cur()
+        if HAS816 {
+            forced = 0
+            if c816 and has(instruction, p8asm_ops816.MV) {
+                ; mvn from,to: the two banks, the second one first in the program
+                if c == '#'
+                    p8asm_line.pos++
+                if not expr()
+                    return
+                long from_bank = p8asm_expr.value
+                bool from_known = p8asm_expr.known
+                p8asm_line.skip()
+                if p8asm_line.cur() != ',' {
+                    error(p8asm_line.keep(", expected"))
+                    return
+                }
+                p8asm_line.pos++
+                p8asm_line.skip()
+                if p8asm_line.cur() == '#'
+                    p8asm_line.pos++
+                if not expr()
+                    return
+                if p8asm_expr.final and ((from_known and (from_bank < 0 or from_bank > 255)) or (p8asm_expr.known and (p8asm_expr.value < 0 or p8asm_expr.value > 255)))
+                    error(p8asm_line.keep("the value does not fit in a byte"))
+                void has(instruction, p8asm_ops816.MV)
+                emit_opcode()
+                emit(lsb(p8asm_expr.value))
+                emit(lsb(from_bank))
+                end_of_line()
+                return
+            }
+        }
         if c == '#' {
             p8asm_line.pos++
             if not expr()
                 return
-            if HAS45 and c45 and has(instruction, p8asm_ops45.IMW) {
-                ; phw #word
+            if HAS816 and has(instruction, p8asm_ops.IMM) {
+                ; after .al, .xl the value is 16 bits (whatever the processor: so for 64tass)
+                ubyte op = p8asm_ops.found_opcode
+                if (wide_a and (op & $0f) == $09) or (wide_x and (op == $a0 or op == $a2 or op == $c0 or op == $e0)) {
+                    emit_opcode()
+                    if p8asm_expr.final and p8asm_expr.known and (p8asm_expr.value < -32768 or p8asm_expr.value > $ffff)
+                        error(p8asm_line.keep("the value does not fit in 16 bits"))
+                    emit_word(lsw(p8asm_expr.value))
+                    end_of_line()
+                    return
+                }
+            }
+            if (HAS45 or HAS816) and (c45 or c816) and has(instruction, p8asm_ops45.IMW) {
+                ; phw #word, pea #word
                 emit_opcode()
                 if p8asm_expr.final and p8asm_expr.known and (p8asm_expr.value < -32768 or p8asm_expr.value > $ffff)
                     error(p8asm_line.keep("the value does not fit in 16 bits"))
@@ -989,12 +1079,34 @@ p8asm {
             }
             p8asm_line.pos = keep
         }
+        if HAS816 and c816 and c == '[' {
+            ; [dp],y and [dp]: through a pointer of three bytes; jmp [address]
+            p8asm_line.pos++
+            if not expr()
+                return
+            p8asm_line.skip()
+            if p8asm_line.cur() != ']' {
+                error(p8asm_line.keep("] expected"))
+                return
+            }
+            p8asm_line.pos++
+            p8asm_line.skip()
+            if index_register('y')
+                one_byte(instruction, p8asm_ops816.ILY)
+            else if has(instruction, p8asm_ops816.ILA) {
+                emit_opcode()
+                emit_word(lsw(p8asm_expr.value))
+                end_of_line()
+            } else
+                one_byte(instruction, p8asm_ops816.ILP)
+            return
+        }
         if c == '(' and indirect_here() {
             p8asm_line.pos++
             if not expr()
                 return
             p8asm_line.skip()
-            if HAS45 and c45 and index_register('s') {
+            if (HAS45 or HAS816) and (c45 or c816) and index_register('s') {
                 ; (n,s),y
                 p8asm_line.skip()
                 if p8asm_line.cur() != ')' {
@@ -1046,12 +1158,29 @@ p8asm {
                 one_byte(instruction, p8asm_ops.IZP)
             return
         }
+        if HAS816 and c == '@' {
+            ; @b, @w, @l: the address in one, two or three bytes whatever its value
+            when p8asm_line.lower(p8asm_line.text[p8asm_line.pos + 1]) {
+                'b' -> forced = 1
+                'w' -> forced = 2
+                'l' -> forced = 3
+                else -> { }
+            }
+            if forced != 0 {
+                p8asm_line.pos += 2
+                p8asm_line.skip()
+            }
+        }
         p8asm_expr.shifting = has_c02(instruction, p8asm_ops.REL)
         bool good = expr()
         p8asm_expr.shifting = false
         if not good
             return
         p8asm_line.skip()
+        if HAS816 and c816 and index_register('s') {
+            one_byte(instruction, p8asm_ops816.SR)
+            return
+        }
         if index_register('x') {
             byte_or_word(instruction, p8asm_ops.ZPX, p8asm_ops.ABX)
             return
@@ -1069,6 +1198,14 @@ p8asm {
             long away = p8asm_expr.value - p8asm_expr.pc - 2
             emit_opcode()
             emit_word(lsw(away))
+            end_of_line()
+            return
+        }
+        if HAS816 and c816 and has(instruction, p8asm_ops816.RLW) {
+            ; brl, per: 16 bits, from behind the instruction
+            long from_next = p8asm_expr.value - p8asm_expr.pc - 3
+            emit_opcode()
+            emit_word(lsw(from_next))
             end_of_line()
             return
         }
@@ -1101,8 +1238,15 @@ p8asm {
                         jump_at[jump_next] = lsw(p8asm_expr.pc)
                         jump_next = (jump_next + 1) & (JUMPS - 1)
                     }
-                    emit($4c)
-                    emit_word(lsw(p8asm_expr.value))
+                    if HAS816 and c816 {
+                        ; (the 65816: a brl in the jmp's place)
+                        long from_brl = p8asm_expr.value - p8asm_expr.pc - 3
+                        emit($82)
+                        emit_word(lsw(from_brl))
+                    } else {
+                        emit($4c)
+                        emit_word(lsw(p8asm_expr.value))
+                    }
                 }
             } else {
                 emit(p8asm_ops.found_opcode)
@@ -1168,6 +1312,14 @@ p8asm {
             binary()
         else if p8asm_line.name_is("cpu")
             cpu()
+        else if HAS816 and p8asm_line.name_len == 2 and (p8asm_line.name_is("as") or p8asm_line.name_is("al") or p8asm_line.name_is("xs") or p8asm_line.name_is("xl")) {
+            ; how wide # is from here on: for the accumulator, for x and y
+            if p8asm_line.name[0] == 'a' or p8asm_line.name[0] == 'A'
+                wide_a = p8asm_line.name[1] == 'l' or p8asm_line.name[1] == 'L'
+            else
+                wide_x = p8asm_line.name[1] == 'l' or p8asm_line.name[1] == 'L'
+            end_of_line()
+        }
         else if p8asm_line.name_is("end")
             stop = true
         else if p8asm_line.name_is("if") or p8asm_line.name_is("ifne")
@@ -1421,6 +1573,7 @@ p8asm {
             p8asm_line.name_len++
         }
         c45 = false
+        c816 = false
         if p8asm_line.name_is("6502")
             c02 = false
         else if p8asm_line.name_is("65c02") or p8asm_line.name_is("w65c02")
@@ -1429,9 +1582,14 @@ p8asm {
             c02 = true
             c45 = true
         }
+        else if HAS816 and p8asm_line.name_is("65816") {
+            c02 = true
+            c816 = true
+        }
         else if p8asm_line.name_is("default") {
             c45 = HAS45 and start_45gs02
-            c02 = start_65c02 or c45
+            c816 = HAS816 and start_65816 and not c45
+            c02 = start_65c02 or c45 or c816
         }
         else
             error_with(p8asm_line.keep("no such processor here:"), filename)

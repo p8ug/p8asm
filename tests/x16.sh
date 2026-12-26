@@ -14,9 +14,10 @@
 # With XMEM=1 the names are kept in extended memory (p8asm_features.XMEM_NAMES).
 #
 # With CPU45=1 the module has the 45GS02's instructions (p8asm_features.CPU_45GS02): the
-# assembler runs on the X16 and writes a program for the other processor.
+# assembler runs on the X16 and writes a program for the other processor.  With CPU816=1
+# it has the 65816's.
 #
-# Usage: [OVERLAYS=1] [XMEM=1] [CPU45=1] tests/x16.sh [names...]      (needs p8c, 64tass, x16emu and python3)
+# Usage: [OVERLAYS=1] [XMEM=1] [CPU45=1] [CPU816=1] tests/x16.sh [names...]      (needs p8c, 64tass, x16emu and python3)
 here=$(cd "$(dirname "$0")" && pwd)
 root=$here/..
 work=$(mktemp -d "${TMPDIR:-/tmp}/p8asm_x16.XXXXXX")
@@ -33,6 +34,7 @@ own=
 [ -n "$XMEM" ] && own=$here/xmem:
 # (CPU45=1: with the 45GS02's instructions, the switch of cpu/45gs02)
 [ -n "$CPU45" ] && own=$root/cpu/45gs02:
+[ -n "$CPU816" ] && own=$root/cpu/65816:
 if ! p8c -target cx16 -srcdirs "$own$root/src:$root/io:$root/out/stream" -out "$work" "$work/driver/asmtest.p8" > "$work/build.log" 2>&1; then
     cat "$work/build.log"
     exit 1
@@ -69,6 +71,7 @@ for name in "$@"; do
     case " $flags " in *" -C "*) opt=${opt}C ;; esac
     case " $flags " in *" -c "*) opt=${opt}2 ;; esac
     case " $flags " in *" --m45gs02 "*) opt=${opt}4 ;; esac
+    case " $flags " in *" --m65816 "*) opt=${opt}8 ;; esac
     [ -n "$opt" ] && printf '%s' "$opt" > "$work/TEST.OPT"
     (cd "$work" && SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy exec x16emu -prg asmtest.prg -run -warp -echo iso > echo 2>&1 < /dev/null) &
     emulator=$!

@@ -1,0 +1,8 @@
+ops816.asm:3: error: more on the line than is understood
+ops816.asm:4: error: ] expected
+ops816.asm:5: error: the instruction has no such operand
+ops816.asm:6: error: , expected
+ops816.asm:7: error: the instruction has no such operand
+ops816.asm:9: error: more on the line than is understood
+ops816.asm:10: error: a value is expected
+7 error(s)

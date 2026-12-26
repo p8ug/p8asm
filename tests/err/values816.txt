@@ -1,0 +1,9 @@
+values816.asm:4: error: the value does not fit in a byte
+values816.asm:6: error: the value does not fit in 16 bits
+values816.asm:7: error: the value does not fit in a byte
+values816.asm:8: error: the value does not fit in a byte
+values816.asm:9: error: the value does not fit in a byte
+values816.asm:10: error: the address does not fit in 24 bits
+values816.asm:11: error: the address does not fit in 16 bits
+values816.asm:12: error: the address does not fit in 16 bits
+8 error(s)
